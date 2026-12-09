@@ -1,0 +1,45 @@
+name: CI/CD
+on:
+  push: { branches: [main] }
+  pull_request:
+env:
+  REGISTRY: ${{ secrets.ACR_NAME }}.azurecr.io
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: corepack enable && pnpm install --frozen-lockfile        # 1. install
+      - run: pnpm exec tsc --noEmit                                    # 2. code quality
+      - run: pnpm build                                                # 3-4. frontend build
+      - working-directory: backend
+        run: |
+          npm install
+          npm run prisma:generate
+          npm run build
+          npm test --if-present
+  docker:
+    needs: build-test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/docker-login@v2
+        with: { login-server: "${{ env.REGISTRY }}", username: "${{ secrets.ACR_USERNAME }}", password: "${{ secrets.ACR_PASSWORD }}" }
+      - run: |
+          docker build -t $REGISTRY/remita/api-gateway:${{ github.sha }} -f backend/Dockerfile backend
+          docker build -t $REGISTRY/remita/frontend-web:${{ github.sha }} .
+          docker push $REGISTRY/remita/api-gateway:${{ github.sha }}
+          docker push $REGISTRY/remita/frontend-web:${{ github.sha }}
+  deploy:
+    needs: docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/aks-set-context@v4
+        with: { creds: "${{ secrets.AZURE_CREDENTIALS }}", cluster-name: "${{ secrets.AKS_CLUSTER }}", resource-group: "${{ secrets.AKS_RG }}" }
+      - run: |
+          sed -i "s#REGISTRY.azurecr.io#$REGISTRY#g; s#:latest#:${{ github.sha }}#g" infrastructure/k8s/remita-verification.yaml
+          kubectl apply -f infrastructure/k8s/remita-verification.yaml

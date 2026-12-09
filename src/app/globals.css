@@ -1,0 +1,25 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: var(--font-plex-sans), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --font-display: var(--font-fraunces), Georgia, serif;
+  --color-ink: #0a1a33;
+  --color-paper: #f3f6fb;
+  --color-brand: #0b4aa8;
+  --color-brand-dark: #07337a;
+  --color-line: #d9e1ee;
+  --color-gold: #d4a017;
+}
+
+@layer base {
+  body { @apply bg-paper text-ink font-sans antialiased; }
+  button { @apply cursor-pointer; }
+  input, select { @apply outline-none; }
+}
+
+@media print {
+  body * { visibility: hidden; }
+  #receipt-doc, #receipt-doc *, #slip-doc, #slip-doc * { visibility: visible; }
+  #receipt-doc, #slip-doc { position: absolute; left: 0; top: 0; width: 100%; border: none; box-shadow: none; }
+}

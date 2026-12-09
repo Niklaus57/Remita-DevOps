@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: remita_verification, POSTGRES_USER: remita, POSTGRES_PASSWORD: remita }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  api-gateway:
+    build: { context: ./backend }
+    env_file: backend/.env.example
+    environment:
+      DATABASE_URL: postgresql://remita:remita@postgres:5432/remita_verification
+      REDIS_URL: redis://redis:6379
+    depends_on: [postgres, redis]
+    ports: ["3001:3001"]
+  frontend-web:
+    build: { context: . }
+    depends_on: [api-gateway]
+    ports: ["8080:80"]
+  prometheus:
+    image: prom/prometheus
+    volumes: ["./backend/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml"]
+    ports: ["9090:9090"]
+  grafana:
+    image: grafana/grafana
+    volumes: ["./backend/monitoring/grafana:/etc/grafana/provisioning/datasources"]
+    ports: ["3000:3000"]
+volumes:
+  pgdata:

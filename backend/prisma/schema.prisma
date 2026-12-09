@@ -1,0 +1,132 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  SUPERVISOR
+  AUDITOR
+  OPERATOR
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum PaymentStatus {
+  SUCCESSFUL
+  PENDING
+  FAILED
+  REFUNDED
+}
+
+enum ScanSource {
+  EXTERNAL
+  CAMERA
+  MANUAL
+  UPLOAD
+}
+
+model User {
+  id        String     @id @default(uuid())
+  firstname String
+  lastname  String
+  username  String     @unique
+  email     String     @unique
+  password  String
+  role      Role
+  permissions String[] @default([])
+  mustChangePassword Boolean @default(false) @map("must_change_password")
+  status    UserStatus @default(ACTIVE)
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  verifications VerificationRequest[]
+  scans         Scan[]
+  auditLogs     AuditLog[]
+
+  @@map("users")
+}
+
+model Payment {
+  id               String        @id @default(uuid())
+  rrr              String        @unique
+  amount           Decimal       @db.Decimal(14, 2)
+  payerName        String        @map("payer_name")
+  paymentChannel   String        @map("payment_channel")
+  status           PaymentStatus
+  paymentDate      DateTime?     @map("payment_date")
+  verified         Boolean       @default(false)
+  payload          Json?
+
+  @@map("payments")
+}
+
+model VerificationRequest {
+  id               String   @id @default(uuid())
+  rrr              String
+  operatorId       String   @map("operator_id")
+  deviceId         String   @map("device_id")
+  result           String
+  verificationTime DateTime @default(now()) @map("verification_time")
+
+  operator User @relation(fields: [operatorId], references: [id])
+
+  @@index([rrr])
+  @@map("verification_requests")
+}
+
+/// Every QR code or RRR read by the external scanner, camera or manual entry, and who scanned it.
+model Scan {
+  id         String     @id @default(uuid())
+  raw        String
+  rrr        String?
+  url        String?
+  source     ScanSource
+  deviceId   String     @map("device_id")
+  scannedById String    @map("scanned_by")
+  scannedAt  DateTime   @default(now()) @map("scanned_at")
+
+  scannedBy User @relation(fields: [scannedById], references: [id])
+
+  @@index([rrr])
+  @@index([scannedById])
+  @@map("scans")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?  @map("user_id")
+  action    String
+  module    String
+  ipAddress String   @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
+
+/// Institution receipt handed to the payer instead of the Remita receipt.
+model IssuedReceipt {
+  id          String   @id @default(uuid())
+  serial      String   @unique
+  rrr         String
+  payerName   String   @map("payer_name")
+  amount      Decimal  @db.Decimal(14, 2)
+  issuedById  String   @map("issued_by")
+  deviceId    String   @map("device_id")
+  reprints    Int      @default(0)
+  revoked     Boolean  @default(false)
+  issuedAt    DateTime @default(now()) @map("issued_at")
+
+  @@index([rrr])
+  @@map("issued_receipts")
+}

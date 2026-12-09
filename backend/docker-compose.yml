@@ -1,0 +1,36 @@
+# Standalone backend stack: PostgreSQL, Redis, the API, and optional monitoring.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: remita_verification, POSTGRES_USER: remita, POSTGRES_PASSWORD: remita }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U remita"], interval: 5s, retries: 10 }
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://remita:remita@postgres:5432/remita_verification
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: change-me-in-production
+      JWT_EXPIRES_IN: 8h
+      WEB_ORIGIN: http://localhost:5173,http://localhost:8443
+      PORT: "3001"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    ports: ["3001:3001"]
+  prometheus:
+    image: prom/prometheus
+    profiles: [monitoring]
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml"]
+    ports: ["9090:9090"]
+  grafana:
+    image: grafana/grafana
+    profiles: [monitoring]
+    volumes: ["./monitoring/grafana:/etc/grafana/provisioning/datasources"]
+    ports: ["3000:3000"]
+volumes:
+  pgdata:
