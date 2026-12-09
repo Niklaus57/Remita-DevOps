@@ -1,6 +1,6 @@
-# figma-make-app
+# Remita Verify
 
-Next.js 16 (App Router, static export, Turbopack) + React 19 + TypeScript + Tailwind CSS v4 project running inside Figma Make.
+Next.js 16 (App Router, static export, Turbopack) + React 19 + TypeScript + Tailwind CSS v4 project.
 
 ## Development Server
 
