@@ -247,7 +247,8 @@ export function CameraScanner({ onHit }: { onHit: (h: ScanHit) => void }) {
     let worker: OcrWorker | null = null
     try {
       const { createWorker } = await import('tesseract.js')
-      worker = (await createWorker('eng')) as unknown as OcrWorker
+      const langPath = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/tessdata`
+      worker = (await createWorker('eng', 1, { langPath, gzip: false })) as unknown as OcrWorker
       // 1) the RRR band as a single line of digits; 2) whole picture as a fallback
       await worker.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789- ' })
       let text = (await worker.recognize(band)).data.text

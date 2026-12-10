@@ -126,7 +126,7 @@ function Integrations() {
     <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
       <Card className="h-fit p-5">
         <h2 className="font-medium">Webhook simulator</h2>
-        <p className="mb-3 text-xs text-ink/50">Receive → validate → queue → process → update database → audit log.</p>
+        <p className="mb-3 text-xs text-ink/50">Local demo only. This simulator updates browser demo data; it does not call the backend webhook.</p>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setRes(processWebhook(kind, rrr.trim(), parseFloat(amt), payer)) }}>
           <Field label="Endpoint"><Select value={kind} onChange={(e) => setKind(e.target.value as 'payment' | 'refund')}><option value="payment">POST /webhooks/remita/payment</option><option value="refund">POST /webhooks/remita/refund</option></Select></Field>
           <Field label="RRR"><Input className="font-mono" value={rrr} onChange={(e) => setRrr(e.target.value)} placeholder="12 digits" /></Field>
@@ -146,7 +146,7 @@ function Integrations() {
         </form>
       </Card>
       <Card className="lg:col-start-2 lg:row-start-1 lg:row-span-2">
-        <h2 className="p-5 pb-0 font-medium">Queue activity (BullMQ)</h2>
+        <h2 className="p-5 pb-0 font-medium">Demo queue activity</h2>
         <Table head={['Queue', 'Job', 'State', 'Time']}>
           {s.jobs.slice(0, 12).map((j) => <tr key={j.id}><Td mono>{j.queue}</Td><Td>{j.label}</Td><Td><Badge tone={resultTone(j.state)}>{j.state}</Badge></Td><Td className="text-ink/60">{fmtDate(j.created_at)}</Td></tr>)}
         </Table>

@@ -7,5 +7,5 @@ export const winstonConfig: winston.LoggerOptions = {
   transports: [new winston.transports.Console(), file('application.log')],
 }
 /** Dedicated channels: audit.log, fraud.log, webhook.log */
-export const channel = (name: 'audit' | 'fraud' | 'webhook') =>
+export const channel = (name: 'audit' | 'webhook') =>
   winston.createLogger({ format: winston.format.combine(winston.format.timestamp(), winston.format.json()), transports: [file(`${name}.log`)] })

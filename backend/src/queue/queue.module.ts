@@ -2,9 +2,8 @@ import { Global, Module } from '@nestjs/common'
 import { Queue } from 'bullmq'
 import IORedis from 'ioredis'
 
-export const QUEUES = ['verification-queue', 'fraud-queue', 'notification-queue', 'webhook-queue'] as const
 export const REDIS = 'REDIS'
-export const queueToken = (n: (typeof QUEUES)[number]) => `QUEUE:${n}`
+export const queueToken = (n: 'webhook-queue') => `QUEUE:${n}`
 
 export const redisFactory = () => new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', { maxRetriesPerRequest: null })
 
@@ -12,8 +11,8 @@ export const redisFactory = () => new IORedis(process.env.REDIS_URL ?? 'redis://
 @Module({
   providers: [
     { provide: REDIS, useFactory: redisFactory },
-    ...QUEUES.map((n) => ({ provide: queueToken(n), useFactory: (c: IORedis) => new Queue(n, { connection: c }), inject: [REDIS] })),
+    { provide: queueToken('webhook-queue'), useFactory: (c: IORedis) => new Queue('webhook-queue', { connection: c }), inject: [REDIS] },
   ],
-  exports: [REDIS, ...QUEUES.map(queueToken)],
+  exports: [REDIS, queueToken('webhook-queue')],
 })
 export class QueueModule {}

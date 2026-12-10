@@ -273,7 +273,6 @@ function commit(next: Partial<State>) {
 export function useStore(): State {
   return useSelector((r: ReturnType<typeof store.getState>) => r.app)
 }
-export const getState = () => state
 export function resetDemoData() { commit({ ...seed() }) }
 
 export const currentUser = (s: State = state) => s.users.find((u) => u.id === s.sessionUserId) ?? null

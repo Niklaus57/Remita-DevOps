@@ -55,6 +55,8 @@ pnpm dev
 
 Open http://localhost:8443. Restart `pnpm dev` after any change to `.env.local`.
 
+For the production static export, run `pnpm build` and then `pnpm start`. The static server listens on `PORT` or port 3000.
+
 The bottom of the sidebar shows "Backend connected" (green) once you sign in and the link works.
 
 ## 5. Sign in and test

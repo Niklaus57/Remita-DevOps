@@ -1,6 +1,6 @@
 # Backend (standalone)
 
-NestJS + Prisma + PostgreSQL + Redis + BullMQ. Everything this service needs is inside this folder.
+NestJS + Prisma + PostgreSQL + Redis + BullMQ. Receipt copies are stored in PostgreSQL; Redis is used by the Remita webhook worker.
 
 ```bash
 docker compose up --build   # PostgreSQL, Redis and the API on http://localhost:3001

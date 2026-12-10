@@ -65,10 +65,15 @@ export default function Scan() {
     if (!h.rrr) {
       if (h.url && isRemitaUrl(h.url)) {
         const receiptUrl = secureUrl(h.url)
+        const archiveSupported = new URL(receiptUrl).hostname === 'receipt.remita.net'
         setLiveReceiptUrl(receiptUrl)
         setLiveReceiptSourceUrl(receiptUrl)
-        setMsg(apiEnabled ? 'Opening the Remita receipt and saving a copy to the local database…' : 'Opening the Remita receipt. Connect the backend to archive a copy in the local database.')
-        if (apiEnabled) {
+        setMsg(!apiEnabled
+          ? 'Opening the Remita receipt. Connect the backend to archive a copy in the local database.'
+          : archiveSupported
+            ? 'Opening the Remita receipt and saving a copy to the local database…'
+            : 'Opening the Remita receipt. This older link format cannot be archived automatically.')
+        if (apiEnabled && archiveSupported) {
           void apiCaptureReceiptUrl(receiptUrl).then((copy) => {
             setMsg(copy.rrr ? `Receipt archived for RRR ${copy.rrr}.` : 'Receipt archived locally. This QR link does not expose an RRR for report matching.')
             if (copy.contentType === 'application/pdf') {
