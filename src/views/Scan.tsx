@@ -9,7 +9,7 @@ import ResultPanel from '@/components/ResultPanel'
 import ReceiptDocument from '@/components/ReceiptDocument'
 import RemitaOnlineReceipt from '@/components/RemitaOnlineReceipt'
 import RemitaReceiptPdf from '@/components/RemitaReceiptPdf'
-import { apiArchivedReceiptUrl, apiCaptureReceiptUrl, apiEnabled } from '@/lib/api'
+import { apiArchivedReceiptUrl, apiCaptureReceiptUrl, apiEnabled, apiVerify, type BackendVerification } from '@/lib/api'
 import IssuedReceiptDocument from '@/components/IssuedReceiptDocument'
 import { ExternalScanner, CameraScanner, ManualEntry, type ScanHit } from '@/components/Scanner'
 
@@ -18,6 +18,14 @@ const QKEY = 'remita-offline-queue'
 type Queued = ScanHit & { scanId?: string }
 const readQ = (): Queued[] => { try { return JSON.parse(localStorage.getItem(QKEY) || '[]') } catch { return [] } }
 const refocusScanner = () => setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="External scanner input"]')?.focus(), 50)
+
+const toPayment = (v: BackendVerification, rrr: string): VerifyOutcome['payment'] => v.payment ? {
+  id: v.payment.id, rrr, amount: Number(v.payment.amount), payer_name: v.payment.payerName ?? 'Unknown',
+  payment_channel: v.payment.paymentChannel ?? 'Remita', status: v.payment.status,
+  payment_date: v.payment.paymentDate ?? new Date().toISOString(), verified: true,
+  payer_email: '', payer_phone: '', biller: 'Remita', service_type: 'Payment', payment_reference: rrr,
+  charge: 0, vat: 0, card_pan: '', auth_ref: '', card_scheme: '', biller_info: [], invoice_date: v.payment.paymentDate ?? new Date().toISOString(),
+} : null
 
 const TABS = [
   { id: 'external', label: 'External scanner', icon: Usb },
@@ -41,12 +49,13 @@ export default function Scan() {
   /** TanStack Query runs the verification request and exposes its loading and error state. */
   const verify = useMutation({
     mutationFn: async ({ h }: { h: ScanHit; scanId?: string }) => {
-      const r = verifyRRR(h.rrr, methodOf(h))
+      const remote = apiEnabled ? await apiVerify(h.rrr, s.deviceId) : undefined
+      const r = verifyRRR(h.rrr, methodOf(h), remote ? { result: remote.result, payment: toPayment(remote, h.rrr) } : undefined)
       if ('error' in r) throw new Error(r.error)
       return r
     },
     onSuccess: (r, { h, scanId }) => {
-      if (scanId) setScanResult(scanId, r.request.result, r.docType)
+      if (scanId) setScanResult(scanId, r.request.result, r.docType, h.rrr)
       setOut(r)
       // The live Remita page for this RRR is shown inside the app (the scanned Remita link when there is one).
       setLink(secureUrl(h.url && isRemitaUrl(h.url) ? h.url : remitaUrlFor(h.rrr)))
@@ -100,19 +109,23 @@ export default function Scan() {
     verify.mutate({ h, scanId })
   }
 
-  const flush = () => {
+  const flush = async () => {
     const q = readQ()
     saveQ([])
     let last: VerifyOutcome | null = null
-    q.forEach((h) => {
-      const r = verifyRRR(h.rrr, methodOf(h))
-      if (!('error' in r)) { last = r; if (h.scanId) setScanResult(h.scanId, r.request.result, r.docType) }
-    })
+    let failed = 0
+    for (const h of q) {
+      try {
+      const remote = apiEnabled ? await apiVerify(h.rrr, s.deviceId) : undefined
+      const r = verifyRRR(h.rrr, methodOf(h), remote ? { result: remote.result, payment: toPayment(remote, h.rrr) } : undefined)
+      if (!('error' in r)) { last = r; if (h.scanId) setScanResult(h.scanId, r.request.result, r.docType, h.rrr) }
+      } catch { failed++; saveQ([...readQ(), h]) }
+    }
     if (last) { setOut(last); setView('receipt'); setLink('') }
-    setMsg(`${q.length} queued verification(s) processed.`)
+    setMsg(failed ? `${q.length - failed} processed; ${failed} remain queued because the backend could not verify them.` : `${q.length} queued verification(s) processed.`)
   }
   useEffect(() => {
-    const on = () => { setOnline(true); if (readQ().length) flush() }
+    const on = () => { setOnline(true); if (readQ().length) void flush() }
     const off = () => setOnline(false)
     window.addEventListener('online', on); window.addEventListener('offline', off)
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }

@@ -24,7 +24,8 @@ export class AuthService {
   async refresh(token: string) {
     const p = await this.jwt.verifyAsync(token).catch(() => null)
     if (!p || p.type !== 'refresh') throw new UnauthorizedException()
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: p.sub } })
+    const user = await this.prisma.user.findUnique({ where: { id: p.sub } })
+    if (!user || user.status !== 'ACTIVE') throw new UnauthorizedException()
     return { accessToken: await this.jwt.signAsync({ sub: user.id, role: user.role, username: user.username }) }
   }
 

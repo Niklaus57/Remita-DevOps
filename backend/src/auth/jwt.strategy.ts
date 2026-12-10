@@ -1,11 +1,21 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { PassportStrategy } from '@nestjs/passport'
 import { ExtractJwt, Strategy } from 'passport-jwt'
+import { PrismaService } from '../prisma/prisma.service'
+import { jwtSecret } from './jwt-secret'
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor() {
-    super({ jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(), secretOrKey: process.env.JWT_SECRET ?? 'dev-secret' })
+  constructor(private prisma: PrismaService) {
+    super({ jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(), secretOrKey: jwtSecret() })
   }
-  validate(p: { sub: string; role: string; username: string }) { return { id: p.sub, role: p.role, username: p.username } }
+  async validate(p: { sub: string; type?: string }) {
+    if (p.type === 'refresh' || !p.sub) throw new UnauthorizedException()
+    const user = await this.prisma.user.findUnique({
+      where: { id: p.sub },
+      select: { id: true, role: true, username: true, status: true },
+    })
+    if (!user || user.status !== 'ACTIVE') throw new UnauthorizedException()
+    return { id: user.id, role: user.role, username: user.username }
+  }
 }

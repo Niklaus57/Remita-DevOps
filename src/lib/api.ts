@@ -39,6 +39,48 @@ export async function apiLogin(username: string, password: string): Promise<{ ok
 }
 export const apiLogout = () => localStorage.removeItem(TOKEN_KEY)
 
+export interface BackendVerification {
+  result: 'VALID' | 'NOT_PAID' | 'UNCONFIRMED'
+  payment: {
+    id: string
+    rrr: string
+    amount: number | string
+    payerName: string
+    paymentChannel: string
+    status: 'SUCCESSFUL' | 'PENDING' | 'FAILED' | 'REFUNDED'
+    paymentDate: string | null
+  } | null
+}
+
+/** Runs verification against the linked backend and Remita service. */
+export async function apiVerify(rrr: string, deviceId: string): Promise<BackendVerification> {
+  const res = await fetch(`${BASE}/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) ?? ''}` },
+    body: JSON.stringify({ rrr, deviceId }),
+  })
+  if (!res.ok) throw new Error(res.status === 401 ? 'Your session has expired. Sign in again.' : `Verification failed (HTTP ${res.status}).`)
+  return res.json()
+}
+
+/** Changes the signed-in account's backend password. */
+export async function apiChangePassword(oldPassword: string, newPassword: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${BASE}/auth/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) ?? ''}` },
+      body: JSON.stringify({ oldPassword, newPassword }),
+    })
+    if (res.status === 401) return { ok: false, error: 'Current password is incorrect or your session has expired.' }
+    if (res.status === 400) return { ok: false, error: 'New password must be at least 10 characters.' }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return { ok: true }
+  } catch {
+    setStatus('error', `Cannot reach the backend at ${BASE}`)
+    return { ok: false, error: `Cannot reach the backend at ${BASE}. Is it running?` }
+  }
+}
+
 /** Sends a record (scan, verification, issued receipt) to the backend database. Failures never block the operator. */
 export function apiSend(path: string, body: unknown) {
   if (!apiEnabled) return

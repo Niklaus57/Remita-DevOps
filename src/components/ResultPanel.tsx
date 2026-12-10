@@ -6,7 +6,7 @@ import { Badge, resultTone } from './common'
 
 const META: Record<string, { icon: typeof XCircle; title: string; cls: string }> = {
   VALID: { icon: CheckCircle2, title: 'Receipt found on Remita', cls: 'border-emerald-300 bg-emerald-50 text-emerald-900' },
-  UNCONFIRMED: { icon: AlertTriangle, title: 'Not in local records: confirm on Remita', cls: 'border-sky-300 bg-sky-50 text-sky-900' },
+  UNCONFIRMED: { icon: AlertTriangle, title: 'Could not confirm payment on Remita', cls: 'border-sky-300 bg-sky-50 text-sky-900' },
   NOT_PAID: { icon: AlertTriangle, title: 'Payment not completed', cls: 'border-amber-300 bg-amber-50 text-amber-900' },
 }
 export default function ResultPanel({ o }: { o: VerifyOutcome }) {

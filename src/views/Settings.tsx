@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { PERMISSIONS, useStore, currentUser, canManageUsers, hasPermission, isSuperAdmin, changePassword, createUser, setUserStatus, editUserDetails, processWebhook, setRemitaUrlTemplate, resetDemoData, ROLES, fullName, fmtDate, type Role, type User } from '@/lib/engine'
+import { PERMISSIONS, useStore, currentUser, canManageUsers, hasPermission, isSuperAdmin, changePassword, syncPasswordAfterBackendChange, createUser, setUserStatus, editUserDetails, processWebhook, setRemitaUrlTemplate, resetDemoData, ROLES, fullName, fmtDate, type Role, type User } from '@/lib/engine'
+import { apiChangePassword, apiEnabled } from '@/lib/api'
 import { Btn, Card, Field, Input, PasswordInput, PageHeader, Select, Table, Td, Badge, resultTone } from '@/components/common'
 
 export default function Settings() {
@@ -43,9 +44,21 @@ function Profile() {
       </Card>
       <Card className="p-5">
         <h2 className="mb-3 font-medium">Change password</h2>
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); const r = changePassword(o, n); setMsg({ ok: r.ok, t: r.ok ? 'Password updated.' : r.error! }); if (r.ok) { setO(''); setN('') } }}>
+        <form className="space-y-3" onSubmit={async (e) => {
+          e.preventDefault()
+          if (apiEnabled) {
+            const r = await apiChangePassword(o, n)
+            if (r.ok) syncPasswordAfterBackendChange(n)
+            setMsg({ ok: r.ok, t: r.ok ? 'Password updated.' : r.error! })
+            if (r.ok) { setO(''); setN('') }
+            return
+          }
+          const r = changePassword(o, n)
+          setMsg({ ok: r.ok, t: r.ok ? 'Password updated.' : r.error! })
+          if (r.ok) { setO(''); setN('') }
+        }}>
           <Field label="Current password"><PasswordInput required value={o} onChange={(e) => setO(e.target.value)} /></Field>
-          <Field label="New password"><PasswordInput required value={n} onChange={(e) => setN(e.target.value)} /></Field>
+          <Field label="New password"><PasswordInput required minLength={apiEnabled ? 10 : 8} value={n} onChange={(e) => setN(e.target.value)} /></Field>
           {msg && <p className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.t}</p>}
           <Btn type="submit">Update password</Btn>
         </form>

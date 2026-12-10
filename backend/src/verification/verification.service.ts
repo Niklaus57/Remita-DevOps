@@ -14,8 +14,10 @@ export class VerificationService {
   async verify(rrr: string, userId: string, deviceId: string, ip: string) {
     if (!RRR_REGEX.test(rrr)) return { error: 'An RRR must be exactly 12 digits.' }
     let payment = await this.prisma.payment.findUnique({ where: { rrr } })
-    try { payment = await this.remita.lookup(rrr) } catch { /* keep the last saved receipt available during a Remita outage */ }
-    const result = !payment ? 'UNCONFIRMED' : payment.status === 'SUCCESSFUL' ? 'VALID' : 'NOT_PAID'
+    let liveLookupSucceeded = false
+    try { payment = await this.remita.lookup(rrr); liveLookupSucceeded = true } catch { /* keep the last saved receipt available during a Remita outage */ }
+    // A cached successful payment is useful context, but cannot confirm a fresh check while Remita is unavailable.
+    const result = !liveLookupSucceeded ? 'UNCONFIRMED' : !payment ? 'UNCONFIRMED' : payment.status === 'SUCCESSFUL' ? 'VALID' : 'NOT_PAID'
     await this.prisma.verificationRequest.create({ data: { rrr, operatorId: userId, deviceId, result } })
     await this.audit.record(userId, `Verified RRR ${rrr} -> ${result}`, 'VERIFICATION', ip)
     return { result, payment }

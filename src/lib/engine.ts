@@ -273,7 +273,10 @@ function commit(next: Partial<State>) {
 export function useStore(): State {
   return useSelector((r: ReturnType<typeof store.getState>) => r.app)
 }
-export function resetDemoData() { commit({ ...seed() }) }
+export function resetDemoData() {
+  apiLogout()
+  commit({ ...seed() })
+}
 
 export const currentUser = (s: State = state) => s.users.find((u) => u.id === s.sessionUserId) ?? null
 export const fullName = (u?: { firstname: string; lastname: string } | null) => (u ? `${u.firstname} ${u.lastname}` : 'Unknown')
@@ -336,6 +339,13 @@ export function changePassword(oldPw: string, newPw: string): { ok: boolean; err
   commit({ users: state.users.map((x) => (x.id === u.id ? { ...x, password: newPw, must_change_password: false, updated_at: now() } : x)) })
   log('Changed password', 'AUTH')
   return { ok: true }
+}
+/** Updates the browser's cached profile after the linked backend accepted the password change. */
+export function syncPasswordAfterBackendChange(newPw: string) {
+  const u = currentUser()
+  if (!u) return
+  commit({ users: state.users.map((x) => (x.id === u.id ? { ...x, password: newPw, must_change_password: false, updated_at: now() } : x)) })
+  log('Changed password', 'AUTH')
 }
 export function requestPasswordReset(username: string) {
   const u = state.users.find((x) => sameName(x.username, username))
@@ -440,35 +450,42 @@ export interface VerifyOutcome {
 }
 
 /** Looks the RRR up and returns the Remita record. */
-export function verifyRRR(rrr: string, method: VerificationRequest['method']): VerifyOutcome | { error: string } {
+export function verifyRRR(rrr: string, method: VerificationRequest['method'], remote?: { result: VerifyResult; payment: Payment | null }): VerifyOutcome | { error: string } {
   const u = currentUser()
   if (!u) return { error: 'Not signed in.' }
   rrr = rrr.replace(/\D/g, '')
   if (!isValidRRRFormat(rrr)) return { error: 'An RRR must be exactly 12 digits.' }
   enqueue('verification-queue', 'Verify RRR ' + rrr)
-  const payment = lookupRemita(rrr)
+  const payment = remote ? remote.payment : lookupRemita(rrr)
   const used = state.redemptions.find((r) => r.rrr === rrr) ?? null
   const reasons: string[] = []
-  let result: VerifyResult = 'VALID'
-  if (!payment) {
+  let result: VerifyResult = remote?.result ?? 'VALID'
+  if (!remote && !payment) {
     // Live Remita lookup is not connected here, so an unknown RRR is simply not in local records.
     result = 'UNCONFIRMED'
     reasons.push('This RRR is not in this system\'s payment records. Check the receipt on Remita.')
-  } else if (payment.status !== 'SUCCESSFUL') {
+  } else if (!remote && payment && payment.status !== 'SUCCESSFUL') {
     result = 'NOT_PAID'
     reasons.push(`Remita reports payment status ${payment.status}.`)
   }
   const request: VerificationRequest = { id: uid(), rrr, operator_id: u.id, device_id: state.deviceId, result, verification_time: now(), method }
   const patch: Partial<State> = { verifications: [request, ...state.verifications] }
-  apiSend('/verify', { rrr, deviceId: state.deviceId })
+  if (!remote) apiSend('/verify', { rrr, deviceId: state.deviceId })
   let redemption: Redemption | null = used
   if (result === 'VALID' || result === 'UNCONFIRMED') {
-    if (payment) patch.payments = state.payments.map((p) => (p.id === payment.id ? { ...p, verified: true } : p))
-    // First acceptable verification uses the receipt up: store a blueprint of this account.
-    redemption = { id: uid(), rrr, payment_id: payment?.id ?? null, redeemed_at: request.verification_time, scan_id: null, method,
-      account: { user_id: u.id, name: fullName(u), username: u.username, email: u.email, role: u.role, status: u.status, device_id: state.deviceId, ip_address: ipFor(u) },
-      payment: payment ? { payer_name: payment.payer_name, amount: payment.amount, payment_channel: payment.payment_channel, payment_date: payment.payment_date } : null }
-    patch.redemptions = [redemption, ...state.redemptions]
+    if (payment) {
+      const exists = state.payments.some((p) => p.rrr === rrr)
+      patch.payments = exists
+        ? state.payments.map((p) => (p.rrr === rrr ? { ...p, ...payment, verified: true } : p))
+        : [{ ...payment, verified: true }, ...state.payments]
+    }
+    // Keep the first-use account snapshot; later checks must not create extra redemptions.
+    if (!used) {
+      redemption = { id: uid(), rrr, payment_id: payment?.id ?? null, redeemed_at: request.verification_time, scan_id: null, method,
+        account: { user_id: u.id, name: fullName(u), username: u.username, email: u.email, role: u.role, status: u.status, device_id: state.deviceId, ip_address: ipFor(u) },
+        payment: payment ? { payer_name: payment.payer_name, amount: payment.amount, payment_channel: payment.payment_channel, payment_date: payment.payment_date } : null }
+      patch.redemptions = [redemption, ...state.redemptions]
+    }
   }
   commit(patch)
   log(`Verified RRR ${rrr} → ${result}`, 'VERIFICATION')
@@ -490,8 +507,8 @@ export function recordScan(i: ScanInput): ScanRecord | null {
   log(`Scanned ${i.docType && i.docType !== 'UNKNOWN' ? i.docType.toLowerCase() + ' ' : ''}${rrr ? 'RRR ' + rrr : i.url ? 'link ' + i.url.slice(0, 60) : 'unreadable code'} via ${i.source.toLowerCase()}${scan_count > 1 ? ` (scan #${scan_count})` : ''}`, 'SCAN')
   return rec
 }
-export function setScanResult(id: string, result: ScanRecord['result'], docType?: DocType) {
-  commit({ scans: state.scans.map((x) => (x.id === id ? { ...x, result, doc_type: docType ?? x.doc_type } : x)) })
+export function setScanResult(id: string, result: ScanRecord['result'], docType?: DocType, rrr?: string) {
+  commit({ scans: state.scans.map((x) => (x.id === id ? { ...x, result, rrr: rrr ?? x.rrr, doc_type: docType ?? x.doc_type } : x)) })
   // link the redemption that this scan caused back to the scan record
   const sc = state.scans.find((x) => x.id === id)
   if (sc?.rrr) commit({ redemptions: state.redemptions.map((r) => (r.rrr === sc.rrr && !r.scan_id && (result === 'VALID' || result === 'UNCONFIRMED') ? { ...r, scan_id: id } : r)) })
