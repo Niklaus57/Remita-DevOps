@@ -1,24 +1,29 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { FileSpreadsheet, FileText } from 'lucide-react'
 import { useStore, fmtDate, fullName } from '@/lib/engine'
+import { apiEnabled, apiReceiptCopies } from '@/lib/api'
 import { Btn, Card, PageHeader, Select, Table, Td } from '@/components/common'
 
-type Kind = 'daily' | 'audit' | 'operator' | 'scans' | 'usage' | 'slips'
+type Kind = 'daily' | 'audit' | 'operator' | 'scans' | 'usage' | 'slips' | 'remita'
 const KINDS: { id: Kind; label: string }[] = [
-  { id: 'daily', label: 'Daily verification' }, { id: 'audit', label: 'Audit' }, { id: 'operator', label: 'Operator activity' }, { id: 'scans', label: 'Scan log' }, { id: 'usage', label: 'Receipt usage' }, { id: 'slips', label: 'Issued receipts' },
+  { id: 'daily', label: 'Daily verification' }, { id: 'audit', label: 'Audit' }, { id: 'operator', label: 'Operator activity' }, { id: 'scans', label: 'Scan log' }, { id: 'usage', label: 'Receipt usage' }, { id: 'slips', label: 'Issued receipts' }, { id: 'remita', label: 'Remita receipts' },
 ]
 const RANGES = { '1': 'Last 24 hours', '7': 'Last 7 days', '30': 'Last 30 days', all: 'All time' }
 
 export default function Reports() {
   const s = useStore()
+  const archive = useQuery({ queryKey: ['remita-receipt-copies'], queryFn: apiReceiptCopies, enabled: apiEnabled })
   const [kind, setKind] = useState<Kind>('daily')
   const [range, setRange] = useState<keyof typeof RANGES>('7')
   const inRange = (iso: string) => range === 'all' || Date.now() - +new Date(iso) < +range * 864e5
 
   const { head, rows } = useMemo(() => {
     const name = (id: string) => fullName(s.users.find((u) => u.id === id))
+    if (kind === 'remita')
+      return { head: ['Captured', 'RRR', 'Format', 'Source URL'], rows: (archive.data ?? []).filter((x) => inRange(x.capturedAt)).map((x) => [fmtDate(x.capturedAt), x.rrr ?? 'RRR not decoded', x.contentType, x.sourceUrl]) }
     if (kind === 'daily') {
       const m = new Map<string, number[]>()
       s.verifications.filter((v) => inRange(v.verification_time)).forEach((v) => {
@@ -44,7 +49,7 @@ export default function Reports() {
       m.set(v.operator_id, a)
     })
     return { head: ['Operator', 'Verifications', 'Valid', 'Not valid'], rows: [...m].map(([id, a]) => [name(id), ...a.map(String)]) }
-  }, [s, kind, range])
+  }, [s, kind, range, archive.data])
 
   const title = `${KINDS.find((k) => k.id === kind)!.label} report - ${RANGES[range]}`
   const csv = () => {
@@ -69,6 +74,8 @@ export default function Reports() {
         </div>
         <div className="w-44"><Select value={range} onChange={(e) => setRange(e.target.value as keyof typeof RANGES)}>{Object.entries(RANGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></div>
       </div>
+      {kind === 'remita' && !apiEnabled && <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Connect the backend to view receipt copies saved in PostgreSQL.</p>}
+      {kind === 'remita' && archive.isError && <p className="mb-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{(archive.error as Error).message}</p>}
       <Card>
         <p className="border-b border-line px-5 py-3 text-sm font-medium">{title} <span className="font-normal text-ink/50">· {rows.length} {rows.length === 1 ? 'row' : 'rows'}</span></p>
         <Table head={head} empty={!rows.length}>

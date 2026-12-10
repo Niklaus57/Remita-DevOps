@@ -161,7 +161,7 @@ const now = () => new Date().toISOString()
 const ago = (min: number) => new Date(Date.now() - min * 60000).toISOString()
 
 // Taken from the QR code on a genuine Remita receipt: http://login.remita.net/remita/onepage/invoice.spa?rrr=<RRR>
-export const DEFAULT_REMITA_URL = 'https://login.remita.net/remita/onepage/invoice.spa?rrr={rrr}'
+export const DEFAULT_REMITA_URL = 'https://login.remita.net/remita/rrr/{rrr}/1/viewFileDetails.pdf'
 const ipFor = (u: User) => '10.4.' + (1 + (u.id.charCodeAt(0) % 9)) + '.' + (10 + (u.id.charCodeAt(1) % 80))
 function seed(): State {
   const mk = (f: string, l: string, username: string, e: string, role: Role, password: string): User => ({
@@ -543,7 +543,7 @@ export function isRemitaUrl(url: string) {
 /** Genuine receipts print http:// links; open them over https. */
 export const secureUrl = (url: string) => url.replace(/^http:\/\//i, 'https://')
 /** Address of the official Remita receipt PDF (opens in its own tab; Remita blocks framing it). */
-export const remitaPdfUrl = (rrr: string) => `https://login.remita.net/remita/exapp/api/v1/send/api/print/billsvc/biller/${rrr}/printrecieptRequest.pdf`
+export const remitaPdfUrl = (rrr: string) => `https://login.remita.net/remita/rrr/${encodeURIComponent(rrr)}/1/viewFileDetails.pdf`
 export const remitaUrlFor = (rrr: string) => state.remitaUrlTemplate.replace('{rrr}', rrr)
 export function setRemitaUrlTemplate(t: string): { ok: boolean; error?: string } {
   if (!t.includes('{rrr}') || !/^https:/i.test(t) || !isRemitaUrl(t.replace('{rrr}', '000000000000'))) return { ok: false, error: 'Use an https Remita address (remita.net / remita.com) containing {rrr}.' }
@@ -553,8 +553,18 @@ export function setRemitaUrlTemplate(t: string): { ok: boolean; error?: string }
 }
 /** Understands any Remita QR content: receipt or invoice links, plain RRRs, free text. */
 export function parseScanPayload(text: string) {
-  const f = extractReceiptFields(text)
   const url = text.match(/https?:\/\/[^\s"'<>]+/i)?.[0] ?? ''
+  const f = extractReceiptFields(text)
+  let urlRrr = ''
+  if (url) {
+    try {
+      const parsed = new URL(url)
+      for (const key of ['rrr', 'RRR', 'retrievalReference']) {
+        const value = parsed.searchParams.get(key)
+        if (value && /^\d{12}$/.test(value.replace(/\D/g, ''))) { urlRrr = value.replace(/\D/g, ''); break }
+      }
+    } catch {}
+  }
   // Receipt vs invoice is decided from the payment status after lookup: a paid receipt's QR still links to invoice.spa.
-  return { rrr: f.rrr ?? '', amount: f.amount, url, docType: 'UNKNOWN' as DocType }
+  return { rrr: f.rrr ?? urlRrr, amount: f.amount, url, docType: 'UNKNOWN' as DocType }
 }

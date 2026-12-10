@@ -14,7 +14,13 @@ let status: ApiStatus = apiEnabled ? 'ok' : 'off'
 let lastError = ''
 const listeners = new Set<() => void>()
 const setStatus = (s: ApiStatus, err = '') => { status = s; lastError = err; listeners.forEach((l) => l()) }
-export const useApiStatus = () => ({ status: useSyncExternalStore((cb) => (listeners.add(cb), () => listeners.delete(cb)), () => status), error: lastError })
+const subscribe = (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb) }
+const snapshot = () => `${status}\0${lastError}`
+export const useApiStatus = () => {
+  const value = useSyncExternalStore(subscribe, snapshot, () => `${apiEnabled ? 'ok' : 'off'}\0`)
+  const [currentStatus, error = ''] = value.split('\0')
+  return { status: currentStatus as ApiStatus, error }
+}
 
 /** Signs in against the backend (JWT). */
 export async function apiLogin(username: string, password: string): Promise<{ ok: boolean; error?: string }> {
@@ -54,4 +60,32 @@ export async function apiReceiptPdf(rrr: string): Promise<Blob> {
   if (res.status === 404) throw new Error('Remita has no receipt for this RRR.')
   if (!res.ok) throw new Error(`The backend could not fetch the receipt (HTTP ${res.status}).`)
   return res.blob()
+}
+
+/** Resolves and archives the current opaque Remita QR URL in the backend database. */
+export async function apiCaptureReceiptUrl(url: string): Promise<{ id: string; rrr: string | null; contentType: string }> {
+  const res = await fetch(`${BASE}/remita/capture`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) ?? ''}` },
+    body: JSON.stringify({ url }),
+  })
+  if (!res.ok) throw new Error(`Could not archive the Remita receipt (HTTP ${res.status}).`)
+  return res.json()
+}
+
+export async function apiArchivedReceiptUrl(id: string): Promise<string> {
+  const res = await fetch(`${BASE}/remita/copy/${encodeURIComponent(id)}`, {
+    headers: { Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) ?? ''}` },
+  })
+  if (!res.ok) throw new Error(`Could not load the archived receipt (HTTP ${res.status}).`)
+  return URL.createObjectURL(await res.blob())
+}
+
+export interface ArchivedReceiptSummary { id: string; rrr: string | null; contentType: string; sourceUrl: string; capturedAt: string }
+export async function apiReceiptCopies(): Promise<ArchivedReceiptSummary[]> {
+  const res = await fetch(`${BASE}/remita/copies`, {
+    headers: { Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) ?? ''}` },
+  })
+  if (!res.ok) throw new Error(`Could not load archived Remita receipts (HTTP ${res.status}).`)
+  return res.json()
 }

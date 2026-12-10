@@ -69,6 +69,19 @@ model Payment {
   @@map("payments")
 }
 
+/// Immutable copy of the official Remita receipt captured for local reporting and audit.
+model ReceiptCopy {
+  id          String   @id
+  rrr         String?
+  contentType String   @map("content_type")
+  receiptData Bytes    @map("receipt_data")
+  sourceUrl   String   @map("source_url")
+  capturedAt  DateTime @default(now()) @map("captured_at")
+
+  @@map("receipt_copies")
+  @@index([rrr])
+}
+
 model VerificationRequest {
   id               String   @id @default(uuid())
   rrr              String

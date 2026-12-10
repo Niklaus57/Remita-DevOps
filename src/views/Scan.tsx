@@ -9,7 +9,7 @@ import ResultPanel from '@/components/ResultPanel'
 import ReceiptDocument from '@/components/ReceiptDocument'
 import RemitaOnlineReceipt from '@/components/RemitaOnlineReceipt'
 import RemitaReceiptPdf from '@/components/RemitaReceiptPdf'
-import { apiEnabled } from '@/lib/api'
+import { apiArchivedReceiptUrl, apiCaptureReceiptUrl, apiEnabled } from '@/lib/api'
 import IssuedReceiptDocument from '@/components/IssuedReceiptDocument'
 import { ExternalScanner, CameraScanner, ManualEntry, type ScanHit } from '@/components/Scanner'
 
@@ -34,6 +34,8 @@ export default function Scan() {
   const [view, setView] = useState<'receipt' | 'portal'>('receipt')
   const [slip, setSlip] = useState<IssuedReceipt | null>(null)
   const [slipMsg, setSlipMsg] = useState('')
+  const [liveReceiptUrl, setLiveReceiptUrl] = useState('')
+  const [liveReceiptSourceUrl, setLiveReceiptSourceUrl] = useState('')
   const [queue, setQueue] = useState<Queued[]>(readQ)
   const [online, setOnline] = useState(navigator.onLine)
   /** TanStack Query runs the verification request and exposes its loading and error state. */
@@ -48,18 +50,38 @@ export default function Scan() {
       setOut(r)
       // The live Remita page for this RRR is shown inside the app (the scanned Remita link when there is one).
       setLink(secureUrl(h.url && isRemitaUrl(h.url) ? h.url : remitaUrlFor(h.rrr)))
-      setView('receipt')
+      setView(h.url && isRemitaUrl(h.url) ? 'portal' : 'receipt')
       refocusScanner()
     },
     onError: (e: Error) => setMsg(e.message),
   })
   const saveQ = (q: Queued[]) => { localStorage.setItem(QKEY, JSON.stringify(q)); setQueue(q) }
+  useEffect(() => () => { if (liveReceiptUrl.startsWith('blob:')) URL.revokeObjectURL(liveReceiptUrl) }, [liveReceiptUrl])
 
   /** Every scan is stored immediately. */
   const handle = (h: ScanHit) => {
     const rec = recordScan({ ...h, queued: !navigator.onLine })
-    setOut(null); setLink(''); setSlip(null); setSlipMsg('')
-    if (!h.rrr) { setMsg(h.url ? 'Scan stored, but no RRR could be read from the link, so it cannot be verified.' : 'Scan stored, but no 12-digit RRR was found in it.'); return }
+    setOut(null); setLink(''); setSlip(null); setSlipMsg(''); setLiveReceiptUrl(''); setLiveReceiptSourceUrl('')
+    if (!h.rrr) {
+      if (h.url && isRemitaUrl(h.url)) {
+        const receiptUrl = secureUrl(h.url)
+        setLiveReceiptUrl(receiptUrl)
+        setLiveReceiptSourceUrl(receiptUrl)
+        setMsg(apiEnabled ? 'Opening the Remita receipt and saving a copy to the local database…' : 'Opening the Remita receipt. Connect the backend to archive a copy in the local database.')
+        if (apiEnabled) {
+          void apiCaptureReceiptUrl(receiptUrl).then((copy) => {
+            setMsg(copy.rrr ? `Receipt archived for RRR ${copy.rrr}.` : 'Receipt archived locally. This QR link does not expose an RRR for report matching.')
+            if (copy.contentType === 'application/pdf') {
+              void apiArchivedReceiptUrl(copy.id).then(setLiveReceiptUrl).catch((e: Error) => setMsg(`${e.message} The Remita link is still open above.`))
+            }
+            if (copy.rrr) complete({ ...h, rrr: copy.rrr }, rec?.id)
+          }).catch((e: Error) => setMsg(`${e.message} The Remita link is still open above.`))
+        }
+        return
+      }
+      setMsg(h.url ? 'Scan stored, but no RRR could be read from this link.' : 'Scan stored, but no 12-digit RRR was found in it.')
+      return
+    }
     if (rec && rec.scan_count > 1) setMsg(`This RRR has now been scanned ${rec.scan_count} times.`); else setMsg('')
     complete(h, rec?.id)
   }
@@ -142,7 +164,7 @@ export default function Scan() {
                       </div>
                     : <Card className="p-5 text-sm text-ink/60">No saved copy of this receipt exists. <a href={remitaPdfUrl(out.request.rrr)} target="_blank" rel="noopener noreferrer" className="font-medium text-brand underline">Open the official receipt on remita.net</a>, or use the Remita portal page tab.</Card>}
             </div>
-          ) : slip ? <IssuedReceiptDocument r={slip} /> : <Card className="flex min-h-64 flex-col items-center justify-center gap-2 p-8 text-sm text-ink/50"><Badge>Waiting for scan</Badge>The Remita receipt will appear here.</Card>}
+          ) : liveReceiptUrl ? <RemitaOnlineReceipt url={liveReceiptUrl} sourceUrl={liveReceiptSourceUrl} rrr="Scanned Remita receipt" /> : slip ? <IssuedReceiptDocument r={slip} /> : <Card className="flex min-h-64 flex-col items-center justify-center gap-2 p-8 text-sm text-ink/50"><Badge>Waiting for scan</Badge>The Remita receipt will appear here.</Card>}
         </div>
       </div>
       <Card className="mt-4">
