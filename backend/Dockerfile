@@ -15,4 +15,4 @@ COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/package.json .
 COPY --from=build /app/prisma prisma
 EXPOSE 3001
-CMD ["sh", "-c", "npx prisma db push --skip-generate && npx ts-node prisma/seed.ts; node dist/main.js"]
+CMD ["sh", "-c", "set -e; npx prisma db push --skip-generate; npm run seed; exec node dist/main.js"]
