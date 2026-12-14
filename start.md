@@ -14,12 +14,12 @@ The front end also works alone with demo data. The back end is needed to save sc
 | Tool | Version | Used for |
 |---|---|---|
 | mise | current | Install the pinned Node.js and pnpm versions below |
-| Node.js | 22 (pinned in `.mise.toml` and `.nvmrc`) | Front end and back end |
+| Node.js | 26 (pinned in `.mise.toml` and `.nvmrc`) | Front end and back end |
 | pnpm | 10.34.3 (pinned in `.mise.toml` and `package.json`) | Front end |
 | Docker Desktop | any recent | Back end, PostgreSQL and Redis |
 | Chrome or Edge | recent | Camera scanning (works on `localhost` only, or HTTPS) |
 
-Install the pinned Node and pnpm versions with [mise](https://mise.jdx.dev/): run `mise install` from the project root, then open a terminal configured for mise. Confirm `node --version` reports `v22.x` and `pnpm --version` reports `10.34.3` before installing packages.
+Install the pinned Node and pnpm versions with [mise](https://mise.jdx.dev/): run `mise install` from the project root, then open a terminal configured for mise. Confirm `node --version` reports `v26.x` and `pnpm --version` reports `10.34.3` before installing packages.
 
 ## 2. Run the back end
 

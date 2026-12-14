@@ -10,13 +10,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with: { node-version: 26 }
       - run: corepack enable && pnpm install --frozen-lockfile        # 1. install
       - run: pnpm exec tsc --noEmit                                    # 2. code quality
       - run: pnpm build                                                # 3-4. frontend build
       - working-directory: backend
         run: |
-          npm install
+          npm ci
           npm run prisma:generate
           npm run build
           npm test --if-present
