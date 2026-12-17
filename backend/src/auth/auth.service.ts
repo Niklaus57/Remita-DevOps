@@ -29,10 +29,11 @@ export class AuthService {
     return { accessToken: await this.jwt.signAsync({ sub: user.id, role: user.role, username: user.username }) }
   }
 
-  async changePassword(userId: string, oldPw: string, newPw: string) {
+  async changePassword(userId: string, oldPw: string, newPw: string, ip = 'unknown') {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } })
     if (!(await bcrypt.compare(oldPw, user.password))) throw new UnauthorizedException('Current password is wrong')
     await this.prisma.user.update({ where: { id: userId }, data: { password: await bcrypt.hash(newPw, 12), mustChangePassword: false } })
+    await this.audit.record(userId, 'Changed password', 'AUTH', ip)
     return { ok: true }
   }
 }

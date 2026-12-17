@@ -29,7 +29,7 @@ export default function Settings() {
 }
 
 function Profile() {
-  const me = currentUser()!
+  const me = currentUser(useStore())!
   const [o, setO] = useState(''); const [n, setN] = useState(''); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null)
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -99,7 +99,7 @@ function Users() {
       </Card>
       <Card className="h-fit p-5">
         <h2 className="mb-3 font-medium">Add user</h2>
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (f.pw.length < 8) return setErr('Password must be at least 8 characters.'); const r = createUser(f, f.pw); if (r.ok) { setErr(''); setF({ ...f, firstname: '', lastname: '', username: '', email: '', pw: '' }) } else setErr(r.error!) }}>
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (f.pw.length < 8) return setErr('Password must be at least 8 characters.'); const r = createUser({ firstname: f.firstname, lastname: f.lastname, username: f.username, email: f.email, role: f.role }, f.pw); if (r.ok) { setErr(''); setF({ ...f, firstname: '', lastname: '', username: '', email: '', pw: '' }) } else setErr(r.error!) }}>
           <div className="grid grid-cols-2 gap-2"><Field label="First name"><Input required value={f.firstname} onChange={(e) => setF({ ...f, firstname: e.target.value })} /></Field><Field label="Last name"><Input required value={f.lastname} onChange={(e) => setF({ ...f, lastname: e.target.value })} /></Field></div>
           <Field label="Username (used to sign in)"><Input required autoCapitalize="none" spellCheck={false} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
           <Field label="Email"><Input type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
@@ -140,7 +140,7 @@ function Integrations() {
       <Card className="h-fit p-5">
         <h2 className="font-medium">Webhook simulator</h2>
         <p className="mb-3 text-xs text-ink/50">Local demo only. This simulator updates browser demo data; it does not call the backend webhook.</p>
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setRes(processWebhook(kind, rrr.trim(), parseFloat(amt), payer)) }}>
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); const n = Number(amt); setRes(processWebhook(kind, rrr.trim(), Number.isFinite(n) ? n : 0, payer)) }}>
           <Field label="Endpoint"><Select value={kind} onChange={(e) => setKind(e.target.value as 'payment' | 'refund')}><option value="payment">POST /webhooks/remita/payment</option><option value="refund">POST /webhooks/remita/refund</option></Select></Field>
           <Field label="RRR"><Input className="font-mono" value={rrr} onChange={(e) => setRrr(e.target.value)} placeholder="12 digits" /></Field>
           <Field label="Amount"><Input value={amt} onChange={(e) => setAmt(e.target.value)} /></Field>

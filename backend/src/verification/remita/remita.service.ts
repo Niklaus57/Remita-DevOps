@@ -11,17 +11,31 @@ export class RemitaService {
   async lookup(rrr: string) {
     const r = await this.client.status(rrr)
     const paid = r.status === '00' || r.status === '01'
-    const receiptPdf = await this.client.receiptPdf(rrr)
+    const knownStatus = paid || r.status === '02' || r.status === '021' || r.amount !== undefined
+    if (!knownStatus) return null
+    const status = paid ? 'SUCCESSFUL' : r.status === '02' ? 'FAILED' : 'PENDING'
+    const parsedDate = r.paymentDate ? new Date(r.paymentDate) : null
+    const paymentDate = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null
+    const receiptPdf = paid ? await this.client.receiptPdf(rrr) : null
     return this.prisma.payment.upsert({
       where: { rrr },
       update: {
-        status: paid ? 'SUCCESSFUL' : 'PENDING', payload: r as any,
-        amount: r.amount, payerName: r.payerName, paymentChannel: r.channel,
-        paymentDate: r.paymentDate ? new Date(r.paymentDate) : undefined,
+        status,
+        verified: paid,
+        payload: r as any,
+        amount: r.amount,
+        payerName: r.payerName,
+        paymentChannel: r.channel,
+        paymentDate: paymentDate ?? undefined,
       },
       create: {
-        rrr, amount: r.amount ?? 0, payerName: r.payerName ?? 'Unknown', paymentChannel: r.channel ?? 'Remita',
-        status: paid ? 'SUCCESSFUL' : 'PENDING', paymentDate: r.paymentDate ? new Date(r.paymentDate) : null,
+        rrr,
+        amount: r.amount ?? 0,
+        payerName: r.payerName ?? 'Unknown',
+        paymentChannel: r.channel ?? 'Remita',
+        status,
+        verified: paid,
+        paymentDate,
         payload: r as any,
       },
     })

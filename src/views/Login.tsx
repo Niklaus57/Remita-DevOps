@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { ShieldCheck } from 'lucide-react'
 import { login, loginTrusted, requestPasswordReset } from '@/lib/engine'
 import { apiEnabled, apiLogin } from '@/lib/api'
@@ -54,7 +55,7 @@ export default function Login() {
             {sent && <p className="text-sm text-emerald-700">If the account exists, a reset link has been queued.</p>}
             <Btn className="w-full" type="submit" loading={busy}>{reset ? 'Send reset link' : 'Sign in'}</Btn>
           </form>
-          <div className="mt-3 flex items-center gap-4"><button className="text-sm text-brand underline" onClick={() => { setReset(!reset); setErr(''); setSent(false) }}>{reset ? 'Back to sign in' : 'Forgot password?'}</button><a href="#/" className="text-sm text-ink/60 underline">Home</a></div>
+          <div className="mt-3 flex items-center gap-4"><button type="button" className="text-sm text-brand underline" onClick={() => { setReset(!reset); setErr(''); setSent(false) }}>{reset ? 'Back to sign in' : 'Forgot password?'}</button><Link href="/" className="text-sm text-ink/60 underline">Home</Link></div>
         </div>
       </div>
     </div>

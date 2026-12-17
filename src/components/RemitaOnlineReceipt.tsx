@@ -23,7 +23,7 @@ export default function RemitaOnlineReceipt({ url, rrr, sourceUrl }: { url: stri
           src={url}
           title={`Remita receipt for RRR ${rrr}`}
           onLoad={() => setLoaded(true)}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+          sandbox={url.startsWith('blob:') ? undefined : 'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads'}
           className="relative h-[1100px] w-full bg-white"
         />
       </div>

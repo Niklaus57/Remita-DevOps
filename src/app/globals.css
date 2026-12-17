@@ -20,6 +20,9 @@
 
 @media print {
   body * { visibility: hidden; }
-  #receipt-doc, #receipt-doc *, #slip-doc, #slip-doc * { visibility: visible; }
+  body:not([data-print-target="receipt"]) #slip-doc,
+  body:not([data-print-target="receipt"]) #slip-doc *,
+  body:not([data-print-target="slip"]) #receipt-doc,
+  body:not([data-print-target="slip"]) #receipt-doc * { visibility: visible; }
   #receipt-doc, #slip-doc { position: absolute; left: 0; top: 0; width: 100%; border: none; box-shadow: none; }
 }

@@ -25,7 +25,7 @@ export default function ResultPanel({ o }: { o: VerifyOutcome }) {
         <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
           <div><dt className="opacity-60">Payer</dt><dd className="font-medium">{o.payment.payer_name}</dd></div>
           <div><dt className="opacity-60">Channel</dt><dd className="font-medium">{o.payment.payment_channel}</dd></div>
-          <div><dt className="opacity-60">Paid on</dt><dd className="font-medium">{fmtDate(o.payment.payment_date)}</dd></div>
+          <div><dt className="opacity-60">Paid on</dt><dd className="font-medium">{o.payment.payment_date && (o.payment.status === 'SUCCESSFUL' || o.payment.status === 'REFUNDED') ? fmtDate(o.payment.payment_date) : 'Not paid'}</dd></div>
         </dl>
       )}
       <div className="mt-4 flex items-center gap-2 text-sm">

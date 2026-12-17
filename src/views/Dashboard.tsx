@@ -6,7 +6,8 @@ import { Card, PageHeader, Table, Td, Badge, resultTone } from '@/components/com
 
 export default function Dashboard() {
   const s = useStore()
-  const today = s.verifications.filter((v) => Date.now() - +new Date(v.verification_time) < 864e5)
+  const nowMs = Date.now()
+  const today = s.verifications.filter((v) => nowMs - +new Date(v.verification_time) < 864e5)
   const valid = today.filter((v) => v.result === 'VALID').length
   const failedRate = today.length ? Math.round(((today.length - valid) / today.length) * 100) : 0
   const stats = [
@@ -16,9 +17,9 @@ export default function Dashboard() {
   ]
   // hourly buckets, last 12 hours
   const buckets = Array.from({ length: 12 }, (_, i) => {
-    const end = Date.now() - (11 - i) * 36e5
+    const end = nowMs - (11 - i) * 36e5
     const items = s.verifications.filter((v) => { const t = +new Date(v.verification_time); return t > end - 36e5 && t <= end })
-    return { h: new Date(end).getHours() + ':00', ok: items.filter((x) => x.result === 'VALID').length, bad: items.filter((x) => x.result !== 'VALID').length }
+    return { h: String(new Date(end).getHours()).padStart(2, '0') + ':00', ok: items.filter((x) => x.result === 'VALID').length, bad: items.filter((x) => x.result !== 'VALID').length }
   })
   const max = Math.max(1, ...buckets.map((b) => b.ok + b.bad))
   const metrics = { verified: s.verifications.length, webhooks: s.jobs.filter((j) => j.queue === 'webhook-queue').length, errors: s.jobs.filter((j) => j.state === 'FAILED').length }
@@ -41,7 +42,7 @@ export default function Dashboard() {
             <div className="flex gap-3 text-xs text-ink/60"><span className="flex items-center gap-1"><i className="size-2 rounded-sm bg-brand" />Valid</span><span className="flex items-center gap-1"><i className="size-2 rounded-sm bg-red-600" />Other</span></div></div>
           <div className="mt-6 flex h-44 items-end gap-2">
             {buckets.map((b) => (
-              <div key={b.h} className="flex flex-1 flex-col items-center gap-1">
+              <div key={b.h} className="flex h-full flex-1 flex-col items-center gap-1">
                 <div className="flex w-full flex-1 flex-col justify-end overflow-hidden rounded-t" title={`${b.ok} valid, ${b.bad} other`}>
                   <div className="bg-red-600" style={{ height: `${(b.bad / max) * 100}%` }} />
                   <div className="bg-brand" style={{ height: `${(b.ok / max) * 100}%` }} />
@@ -63,7 +64,7 @@ export default function Dashboard() {
       <div className="mt-4">
         <Card>
           <h2 className="p-5 pb-0 font-medium">Recent verifications</h2>
-          <Table head={['RRR', 'Operator', 'Result', 'Time']}>
+          <Table head={['RRR', 'Operator', 'Result', 'Time']} empty={!s.verifications.length}>
             {s.verifications.slice(0, 6).map((v) => (
               <tr key={v.id}><Td mono>{v.rrr}</Td><Td>{opName(v.operator_id)}</Td><Td><Badge tone={resultTone(v.result)}>{v.result}</Badge></Td><Td className="text-ink/60">{fmtDate(v.verification_time)}</Td></tr>
             ))}

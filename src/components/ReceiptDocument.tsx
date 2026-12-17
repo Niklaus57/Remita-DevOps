@@ -23,6 +23,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 const Th = ({ children, right }: { children?: React.ReactNode; right?: boolean }) => <th className={`px-2 py-1.5 text-[10px] font-normal uppercase text-stone-600 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
 
+const printReceipt = () => {
+  document.body.dataset.printTarget = 'receipt'
+  window.addEventListener('afterprint', () => { delete document.body.dataset.printTarget }, { once: true })
+  window.print()
+}
+
 /** Payment receipt (paid) or invoice (unpaid), laid out like the Remita portal PDF. */
 export default function ReceiptDocument({ p }: { p: Payment }) {
   const paid = p.status === 'SUCCESSFUL' || p.status === 'REFUNDED'
@@ -34,7 +40,7 @@ export default function ReceiptDocument({ p }: { p: Payment }) {
     <div>
       <div className="mb-2 flex items-center justify-between print:hidden">
         <p className="text-xs font-medium uppercase tracking-wider text-ink/50">Remita record · {paid ? 'Payment receipt' : 'Payment invoice'}</p>
-        <Btn variant="ghost" className="!px-3 !py-1.5" onClick={() => window.print()}><Printer className="size-4" />Print / Save PDF</Btn>
+        <Btn variant="ghost" className="!px-3 !py-1.5" onClick={printReceipt}><Printer className="size-4" />Print / Save PDF</Btn>
       </div>
       <div id="receipt-doc" className="relative overflow-hidden rounded-xl border border-stone-300 bg-white p-6 font-sans text-stone-900 shadow-sm">
         {/* watermark */}
@@ -54,7 +60,7 @@ export default function ReceiptDocument({ p }: { p: Payment }) {
             <div className="rounded border border-stone-200 bg-white p-2"><QRCodeSVG value={remitaUrlFor(p.rrr)} size={112} /></div>
             <div className="w-60 text-right">
               <p className="text-sm text-orange-600">{paid ? 'Payment Receipt' : 'Payment Invoice'}</p>
-              <p className="text-[9px] text-stone-500">Generated on {dmy(paid ? p.payment_date : p.invoice_date)}</p>
+              <p className="text-[9px] text-stone-500">Generated on {dmy((paid && p.payment_date) ? p.payment_date : p.invoice_date)}</p>
               <div className="mt-2 bg-[#e6f2e3] p-2 text-center">
                 <p className="text-[11px] text-stone-600">Remita Retrieval Reference (RRR)</p>
                 <p className="mt-1 whitespace-nowrap bg-white py-1 font-mono text-xl tracking-wider sm:text-2xl">{rrrFmt}</p>
@@ -77,7 +83,7 @@ export default function ReceiptDocument({ p }: { p: Payment }) {
                 <thead><tr className="bg-[#e6f2e3]"><Th>Payment date</Th><Th>Payment reference</Th><Th>Service</Th><Th right>Amount</Th><Th right>Charge</Th><Th right>VAT on charges</Th><Th right>Total</Th></tr></thead>
                 <tbody>
                   <tr className="bg-[#eef7ec] align-top">
-                    <td className="px-2 py-2">{paid ? dmy(p.payment_date) : '-'}</td>
+                    <td className="px-2 py-2">{paid && p.payment_date ? dmy(p.payment_date) : '-'}</td>
                     <td className="px-2 py-2 font-mono">{p.payment_reference}</td>
                     <td className="px-2 py-2">{p.service_type}</td>
                     <td className="px-2 py-2 text-right">{money(p.amount)}</td>

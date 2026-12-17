@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Camera, Usb, Search } from 'lucide-react'
-import { parseScanPayload, useStore, type DocType } from '@/lib/engine'
+import { parseScanPayload, isRemitaUrl, useStore, type DocType } from '@/lib/engine'
 import { Html5Qrcode } from 'html5-qrcode'
 import { Btn, Field, Input } from './common'
 
@@ -26,7 +26,7 @@ export function ExternalScanner({ onHit }: { onHit: (h: ScanHit) => void }) {
     const refocus = () => { if (!document.activeElement || document.activeElement === document.body || document.activeElement === input.current) input.current?.focus() }
     window.addEventListener('focus', refocus)
     document.addEventListener('visibilitychange', refocus)
-    return () => { window.removeEventListener('focus', refocus); document.removeEventListener('visibilitychange', refocus) }
+    return () => { window.clearTimeout(timer.current); window.removeEventListener('focus', refocus); document.removeEventListener('visibilitychange', refocus) }
   }, [])
   const submit = (text: string) => {
     window.clearTimeout(timer.current)
@@ -150,6 +150,7 @@ function prepare(v: HTMLVideoElement, band: boolean) {
 export function CameraScanner({ onHit }: { onHit: (h: ScanHit) => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
+  const mounted = useRef(true)
   const [cams, setCams] = useState<Cam[]>([])
   const [camId, setCamId] = useState('')
   const [running, setRunning] = useState(false)
@@ -183,7 +184,10 @@ export function CameraScanner({ onHit }: { onHit: (h: ScanHit) => void }) {
     stream.current = null
     setRunning(false)
   }
-  useEffect(() => stop, [])
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false; stop() }
+  }, [])
 
   const start = async (deviceId = camId) => {
     stop(); setErr(''); setShot('')
@@ -201,6 +205,7 @@ export function CameraScanner({ onHit }: { onHit: (h: ScanHit) => void }) {
     for (const c of attempts) {
       try { stream.current = await navigator.mediaDevices.getUserMedia(c); break } catch (e) { lastErr = e }
     }
+    if (!mounted.current) { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; return }
     if (!stream.current) {
       const name = (lastErr as { name?: string } | null)?.name
       setErr(
@@ -230,18 +235,26 @@ export function CameraScanner({ onHit }: { onHit: (h: ScanHit) => void }) {
     if (!v || !v.videoWidth) { setErr('The camera is not ready yet. Wait a moment and try again.'); return }
     setBusy(true); setErr('')
     // 1) QR code on the receipt or invoice, decoded with html5-qrcode
+    let qr: Html5Qrcode | null = null
     try {
       const full = document.createElement('canvas')
       full.width = v.videoWidth; full.height = v.videoHeight
       full.getContext('2d')?.drawImage(v, 0, 0)
       const blob = await new Promise<Blob | null>((r) => full.toBlob(r, 'image/jpeg', 0.9))
       if (blob) {
-        const qr = new Html5Qrcode('qr-file-decoder', false)
+        qr = new Html5Qrcode('qr-file-decoder', false)
         const text = await qr.scanFile(new File([blob], 'snap.jpg', { type: 'image/jpeg' }), false)
         const hit = parsePayload(text)
-        if (hit.rrr) { stop(); setBusy(false); onHit({ raw: text, rrr: hit.rrr, url: hit.url ?? '', docType: hit.docType, source: 'CAMERA' }); return }
+        if (hit.rrr || (hit.url && isRemitaUrl(hit.url))) {
+          stop()
+          setBusy(false)
+          onHit({ raw: text, rrr: hit.rrr, url: hit.url ?? '', docType: hit.docType, source: 'CAMERA' })
+          return
+        }
       }
-    } catch { /* no QR code in the frame: fall back to reading the RRR digits */ }
+    } catch { /* no QR code in the frame: fall back to reading the RRR digits */ } finally {
+      try { qr?.clear() } catch {}
+    }
     const band = prepare(v, true)
     setShot(band.toDataURL('image/jpeg', 0.7))
     let worker: OcrWorker | null = null
@@ -277,7 +290,7 @@ export function CameraScanner({ onHit }: { onHit: (h: ScanHit) => void }) {
         {running ? <Btn variant="ghost" onClick={stop}>Stop</Btn> : <Btn onClick={() => start()}><Camera className="size-4" />Start camera</Btn>}
       </div>
       <div className={`relative overflow-hidden rounded-lg bg-ink ${running ? '' : 'hidden'}`}>
-        <video ref={video} playsInline muted className="w-full" />
+        <video ref={video} playsInline muted onLoadedMetadata={(e) => setWidth(e.currentTarget.videoWidth)} className="w-full" />
         {/* guide band: only this strip is read */}
         <div className="pointer-events-none absolute inset-x-[8%] top-[35%] h-[30%] rounded-lg border-2 border-emerald-300 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
         <p className="pointer-events-none absolute inset-x-0 top-[66%] text-center text-xs text-white/90">Place the RRR number inside the frame</p>
@@ -308,7 +321,7 @@ export function ManualEntry({ onHit }: { onHit: (h: ScanHit) => void }) {
   const [rrr, setRrr] = useState('')
   const [err, setErr] = useState('')
   const ok = s.payments.filter((p) => p.status === 'SUCCESSFUL')
-  const sample = [...ok.slice(0, 2), ...ok.filter((p) => p.rrr === '280280277080')]
+  const sample = [...ok.slice(0, 2), ...ok.filter((p) => p.rrr === '280280277080')].filter((p, idx, arr) => arr.findIndex((x) => x.id === p.id) === idx)
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const clean = rrr.replace(/\D/g, '')
@@ -319,7 +332,7 @@ export function ManualEntry({ onHit }: { onHit: (h: ScanHit) => void }) {
   }
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Field label="Remita Retrieval Reference (12 digits)"><Input inputMode="numeric" maxLength={14} required placeholder="310007781234" className="font-mono" value={rrr} onChange={(e) => setRrr(e.target.value)} /></Field>
+      <Field label="Remita Retrieval Reference (12 digits)"><Input inputMode="numeric" maxLength={24} required placeholder="310007781234" className="font-mono" value={rrr} onChange={(e) => setRrr(e.target.value)} /></Field>
       {err && <p className="text-sm text-red-700">{err}</p>}
       <Btn type="submit" className="w-full"><Search className="size-4" />Verify</Btn>
       <div>

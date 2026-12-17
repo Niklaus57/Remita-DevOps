@@ -10,7 +10,8 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true })
   app.useLogger(app.get(WINSTON_MODULE_NEST_PROVIDER))
   app.use(helmet())
-  app.enableCors({ origin: process.env.WEB_ORIGIN?.split(',') ?? true })
+  const origins = process.env.WEB_ORIGIN?.split(',').map((o) => o.trim()).filter(Boolean)
+  app.enableCors({ origin: origins?.length ? origins : true })
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }))
   await app.listen(process.env.PORT ?? 3001, '0.0.0.0')
 }

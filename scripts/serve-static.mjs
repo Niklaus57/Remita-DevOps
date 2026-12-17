@@ -41,7 +41,7 @@ const server = createServer((request, response) => {
   const candidates = pathname.endsWith('/')
     ? [resolve(target, 'index.html'), ...(pathname === '/' ? [] : [`${target.slice(0, -1)}.html`])]
     : [target, `${target}.html`, resolve(target, 'index.html')]
-  target = candidates.find((candidate) => candidate === output || candidate.startsWith(output + sep) && existsSync(candidate) && statSync(candidate).isFile())
+  target = candidates.find((candidate) => candidate.startsWith(output + sep) && existsSync(candidate) && statSync(candidate).isFile())
 
   if (!target) { response.writeHead(404).end('Not found'); return }
   response.writeHead(200, { 'Content-Type': mime[extname(target).toLowerCase()] ?? 'application/octet-stream' })

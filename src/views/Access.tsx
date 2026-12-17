@@ -29,7 +29,7 @@ export default function Access() {
 }
 
 function UserAccess({ u }: { u: User }) {
-  const me = currentUser()!
+  const me = currentUser(useStore())!
   const self = u.id === me.id
   const [role, setRole] = useState<Role>(u.role)
   const [perms, setPerms] = useState<Permission[]>(u.permissions)

@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { WifiOff, Usb, Camera, Keyboard, FilePlus2 } from 'lucide-react'
-import { verifyRRR, recordScan, issueReceipt, type IssuedReceipt, setScanResult, isRemitaUrl, remitaUrlFor, remitaPdfUrl, secureUrl, useStore, fmtDate, fullName, type VerifyOutcome } from '@/lib/engine'
+import { verifyRRR, recordScan, issueReceipt, lookupRemita, type IssuedReceipt, setScanResult, isRemitaUrl, remitaUrlFor, remitaPdfUrl, secureUrl, useStore, fmtDate, fullName, type VerifyOutcome } from '@/lib/engine'
 import { Btn, Card, PageHeader, Badge, Table, Td, resultTone } from '@/components/common'
 import ResultPanel from '@/components/ResultPanel'
 import ReceiptDocument from '@/components/ReceiptDocument'
@@ -19,13 +19,33 @@ type Queued = ScanHit & { scanId?: string }
 const readQ = (): Queued[] => { try { return JSON.parse(localStorage.getItem(QKEY) || '[]') } catch { return [] } }
 const refocusScanner = () => setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="External scanner input"]')?.focus(), 50)
 
-const toPayment = (v: BackendVerification, rrr: string): VerifyOutcome['payment'] => v.payment ? {
-  id: v.payment.id, rrr, amount: Number(v.payment.amount), payer_name: v.payment.payerName ?? 'Unknown',
-  payment_channel: v.payment.paymentChannel ?? 'Remita', status: v.payment.status,
-  payment_date: v.payment.paymentDate ?? new Date().toISOString(), verified: true,
-  payer_email: '', payer_phone: '', biller: 'Remita', service_type: 'Payment', payment_reference: rrr,
-  charge: 0, vat: 0, card_pan: '', auth_ref: '', card_scheme: '', biller_info: [], invoice_date: v.payment.paymentDate ?? new Date().toISOString(),
-} : null
+const toPayment = (v: BackendVerification, rrr: string): VerifyOutcome['payment'] => {
+  if (!v.payment) return null
+  const existing = lookupRemita(rrr)
+  const paymentDate = v.payment.paymentDate ?? existing?.payment_date ?? ''
+  return {
+    id: v.payment.id,
+    rrr,
+    amount: Number(v.payment.amount),
+    payer_name: v.payment.payerName ?? existing?.payer_name ?? 'Unknown',
+    payment_channel: v.payment.paymentChannel ?? existing?.payment_channel ?? 'Remita',
+    status: v.payment.status,
+    payment_date: paymentDate,
+    verified: v.result === 'VALID',
+    payer_email: existing?.payer_email ?? '',
+    payer_phone: existing?.payer_phone ?? '',
+    biller: existing?.biller ?? 'Remita',
+    service_type: existing?.service_type ?? 'Payment',
+    payment_reference: existing?.payment_reference ?? rrr,
+    charge: existing?.charge ?? 0,
+    vat: existing?.vat ?? 0,
+    card_pan: existing?.card_pan ?? '',
+    auth_ref: existing?.auth_ref ?? '',
+    card_scheme: existing?.card_scheme ?? '',
+    biller_info: existing?.biller_info ?? [],
+    invoice_date: existing?.invoice_date ?? (paymentDate || new Date().toISOString()),
+  }
+}
 
 const TABS = [
   { id: 'external', label: 'External scanner', icon: Usb },
@@ -45,11 +65,15 @@ export default function Scan() {
   const [liveReceiptUrl, setLiveReceiptUrl] = useState('')
   const [liveReceiptSourceUrl, setLiveReceiptSourceUrl] = useState('')
   const [queue, setQueue] = useState<Queued[]>(readQ)
-  const [online, setOnline] = useState(navigator.onLine)
+  const [online, setOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true))
+  const deviceIdRef = useRef(s.deviceId)
+  deviceIdRef.current = s.deviceId
+  const flushingRef = useRef(false)
+  const scanSeqRef = useRef(0)
   /** TanStack Query runs the verification request and exposes its loading and error state. */
   const verify = useMutation({
     mutationFn: async ({ h }: { h: ScanHit; scanId?: string }) => {
-      const remote = apiEnabled ? await apiVerify(h.rrr, s.deviceId) : undefined
+      const remote = apiEnabled ? await apiVerify(h.rrr, deviceIdRef.current) : undefined
       const r = verifyRRR(h.rrr, methodOf(h), remote ? { result: remote.result, payment: toPayment(remote, h.rrr) } : undefined)
       if ('error' in r) throw new Error(r.error)
       return r
@@ -69,27 +93,33 @@ export default function Scan() {
 
   /** Every scan is stored immediately. */
   const handle = (h: ScanHit) => {
+    const seq = ++scanSeqRef.current
     const rec = recordScan({ ...h, queued: !navigator.onLine })
     setOut(null); setLink(''); setSlip(null); setSlipMsg(''); setLiveReceiptUrl(''); setLiveReceiptSourceUrl('')
     if (!h.rrr) {
       if (h.url && isRemitaUrl(h.url)) {
         const receiptUrl = secureUrl(h.url)
-        const archiveSupported = new URL(receiptUrl).hostname === 'receipt.remita.net'
+        const parsedReceipt = new URL(receiptUrl)
+        const archiveSupported = parsedReceipt.hostname === 'receipt.remita.net' && /^\/rrr\/view\/[A-Za-z0-9+/_=-]+\/?$/.test(parsedReceipt.pathname)
         setLiveReceiptUrl(receiptUrl)
         setLiveReceiptSourceUrl(receiptUrl)
         setMsg(!apiEnabled
           ? 'Opening the Remita receipt. Connect the backend to archive a copy in the local database.'
           : archiveSupported
             ? 'Opening the Remita receipt and saving a copy to the local database…'
-            : 'Opening the Remita receipt. This older link format cannot be archived automatically.')
+            : 'Opening the Remita receipt. This link format cannot be archived automatically.')
         if (apiEnabled && archiveSupported) {
           void apiCaptureReceiptUrl(receiptUrl).then((copy) => {
+            if (scanSeqRef.current !== seq) return
             setMsg(copy.rrr ? `Receipt archived for RRR ${copy.rrr}.` : 'Receipt archived locally. This QR link does not expose an RRR for report matching.')
             if (copy.contentType === 'application/pdf') {
-              void apiArchivedReceiptUrl(copy.id).then(setLiveReceiptUrl).catch((e: Error) => setMsg(`${e.message} The Remita link is still open above.`))
+              void apiArchivedReceiptUrl(copy.id).then((blobUrl) => {
+                if (scanSeqRef.current === seq) setLiveReceiptUrl(blobUrl)
+                else URL.revokeObjectURL(blobUrl)
+              }).catch((e: Error) => { if (scanSeqRef.current === seq) setMsg(`${e.message} The Remita link is still open above.`) })
             }
             if (copy.rrr) complete({ ...h, rrr: copy.rrr }, rec?.id)
-          }).catch((e: Error) => setMsg(`${e.message} The Remita link is still open above.`))
+          }).catch((e: Error) => { if (scanSeqRef.current === seq) setMsg(`${e.message} The Remita link is still open above.`) })
         }
         return
       }
@@ -110,19 +140,35 @@ export default function Scan() {
   }
 
   const flush = async () => {
+    if (flushingRef.current) return
     const q = readQ()
+    if (!q.length) return
+    flushingRef.current = true
     saveQ([])
     let last: VerifyOutcome | null = null
     let failed = 0
-    for (const h of q) {
-      try {
-      const remote = apiEnabled ? await apiVerify(h.rrr, s.deviceId) : undefined
-      const r = verifyRRR(h.rrr, methodOf(h), remote ? { result: remote.result, payment: toPayment(remote, h.rrr) } : undefined)
-      if (!('error' in r)) { last = r; if (h.scanId) setScanResult(h.scanId, r.request.result, r.docType, h.rrr) }
-      } catch { failed++; saveQ([...readQ(), h]) }
+    try {
+      for (const h of q) {
+        try {
+          const remote = apiEnabled ? await apiVerify(h.rrr, deviceIdRef.current) : undefined
+          const r = verifyRRR(h.rrr, methodOf(h), remote ? { result: remote.result, payment: toPayment(remote, h.rrr) } : undefined)
+          if ('error' in r) {
+            failed++
+            saveQ([...readQ(), h])
+          } else {
+            last = r
+            if (h.scanId) setScanResult(h.scanId, r.request.result, r.docType, h.rrr)
+          }
+        } catch {
+          failed++
+          saveQ([...readQ(), h])
+        }
+      }
+      if (last) { setOut(last); setView('receipt'); setLink('') }
+      setMsg(failed ? `${q.length - failed} processed; ${failed} remain queued because verification could not complete.` : `${q.length} queued verification(s) processed.`)
+    } finally {
+      flushingRef.current = false
     }
-    if (last) { setOut(last); setView('receipt'); setLink('') }
-    setMsg(failed ? `${q.length - failed} processed; ${failed} remain queued because the backend could not verify them.` : `${q.length} queued verification(s) processed.`)
   }
   useEffect(() => {
     const on = () => { setOnline(true); if (readQ().length) void flush() }

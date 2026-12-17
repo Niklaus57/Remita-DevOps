@@ -7,18 +7,24 @@ import { Btn } from './common'
 
 const stamp = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
+const printSlip = () => {
+  document.body.dataset.printTarget = 'slip'
+  window.addEventListener('afterprint', () => { delete document.body.dataset.printTarget }, { once: true })
+  window.print()
+}
+
 /** The receipt given to the payer. It replaces handing over the Remita receipt. */
 export default function IssuedReceiptDocument({ r, note }: { r: IssuedReceipt; note?: string }) {
   const rrr = r.rrr.replace(/(\d{4})(?=\d)/g, '$1-')
   const rows: [string, string][] = [
-    ['Payer', r.payer_name], ['Email', r.payer_email], ['Service', r.service_type], ['Amount paid', naira(r.amount)],
-    ['Payment channel', r.payment_channel], ['Payment date', stamp(r.payment_date)],
+    ['Payer', r.payer_name], ['Email', r.payer_email || '-'], ['Service', r.service_type], ['Amount paid', naira(r.amount)],
+    ['Payment channel', r.payment_channel], ['Payment date', r.payment_date ? stamp(r.payment_date) : '-'],
   ]
   return (
     <div>
       <div className="mb-2 flex items-center justify-between print:hidden">
         <p className="text-xs font-medium uppercase tracking-wider text-ink/50">{note ?? 'Receipt to give to the payer'}</p>
-        <Btn variant="ghost" className="!px-3 !py-1.5" onClick={() => window.print()}><Printer className="size-4" />Print / Save PDF</Btn>
+        <Btn variant="ghost" className="!px-3 !py-1.5" onClick={printSlip}><Printer className="size-4" />Print / Save PDF</Btn>
       </div>
       <div id="slip-doc" className="relative overflow-hidden rounded-xl border-2 border-brand bg-white text-ink shadow-sm">
         <div className="bg-brand px-6 py-5 text-white">

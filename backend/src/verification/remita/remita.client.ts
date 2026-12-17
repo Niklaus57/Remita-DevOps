@@ -42,7 +42,7 @@ export class RemitaClient {
   async receiptPdf(rrr: string): Promise<Buffer | null> {
     for (const path of [REMITA_RECEIPT_PDF_PATH(rrr), REMITA_LEGACY_RECEIPT_PDF_PATH(rrr)]) {
       try {
-        const res = await fetch(this.base + path, { headers: { Accept: 'application/pdf' } })
+        const res = await fetch(this.base + path, { headers: { Accept: 'application/pdf' }, signal: AbortSignal.timeout(15_000) })
         if (res.ok && (res.headers.get('content-type') ?? '').toLowerCase().includes('application/pdf')) {
           return Buffer.from(await res.arrayBuffer())
         }
@@ -52,9 +52,11 @@ export class RemitaClient {
   }
 
   async status(rrr: string): Promise<RemitaStatusResponse> {
+    if (!this.merchantId || !this.apiKey) throw new Error('Remita API credentials are not configured.')
     const hash = createHash('sha512').update(rrr + this.apiKey + this.merchantId).digest('hex')
     const res = await fetch(this.base + REMITA_STATUS_PATH(this.merchantId, rrr, hash), {
       headers: { 'Content-Type': 'application/json', Authorization: `remitaConsumerKey=${this.merchantId},remitaConsumerToken=${hash}` },
+      signal: AbortSignal.timeout(15_000),
     })
     if (!res.ok) throw new Error(`Remita responded ${res.status}`)
     return res.json()

@@ -32,7 +32,7 @@ export class RemitaReceiptController {
   async capture(@Body() d: CaptureReceiptDto) {
     let url: URL
     try { url = new URL(d.url) } catch { throw new BadRequestException('A valid Remita receipt URL is required.') }
-    if (url.protocol !== 'https:' || url.hostname !== 'receipt.remita.net' || !/^\/rrr\/view\/[A-Za-z0-9+/_=-]+\/?$/.test(url.pathname)) {
+    if (url.protocol !== 'https:' || url.hostname !== 'receipt.remita.net' || (url.port && url.port !== '443') || !/^\/rrr\/view\/[A-Za-z0-9+/_=-]+\/?$/.test(url.pathname)) {
       throw new BadRequestException('Only current receipt.remita.net QR links can be archived.')
     }
     const copy = await this.remita.captureScannedUrl(url.toString())
@@ -45,7 +45,7 @@ export class RemitaReceiptController {
   copies() { return this.remita.listReceiptCopies() }
 
   @Get('copy/:id')
-  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.SUPERVISOR, Role.OPERATOR)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.SUPERVISOR, Role.AUDITOR, Role.OPERATOR)
   async archivedCopy(@Param('id') id: string) {
     const copy = await this.remita.getReceiptCopy(id)
     if (!copy) throw new NotFoundException('Archived receipt not found.')

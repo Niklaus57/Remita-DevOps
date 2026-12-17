@@ -32,7 +32,7 @@ export default function Reports() {
         a[0]++; if (v.result === 'VALID') a[1]++; else a[2]++
         m.set(d, a)
       })
-      return { head: ['Date', 'Total', 'Valid', 'Not valid'], rows: [...m].sort().reverse().map(([d, a]) => [d, ...a.map(String)]) }
+      return { head: ['Date', 'Total', 'Valid', 'Not valid'], rows: [...m].sort((a, b) => b[0].localeCompare(a[0])).map(([d, a]) => [d, ...a.map(String)]) }
     }
     if (kind === 'scans')
       return { head: ['Time', 'Source', 'Type', 'RRR', 'Link', 'Raw content', 'Scanned by', 'Times scanned', 'Result'], rows: s.scans.filter((x) => inRange(x.scanned_at)).map((x) => [fmtDate(x.scanned_at), x.source, x.doc_type ?? 'UNKNOWN', x.rrr ?? '', x.url ?? '', x.raw, name(x.operator_id), String(x.scan_count), x.result]) }
@@ -55,21 +55,23 @@ export default function Reports() {
   const csv = () => {
     const esc = (v: string) => `"${v.replace(/"/g, '""')}"`
     const blob = new Blob(['\ufeff' + [head, ...rows].map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv' })
+    const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob); a.download = `${kind}-report.csv`; a.click()
+    a.href = url; a.download = `${kind}-report.csv`; a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const pdf = () => {
     const w = window.open('', '_blank')
     if (!w) return
-    const e = (t: string) => t.replace(/</g, '&lt;')
-    w.document.write(`<html><head><title>${e(title)}</title><style>body{font-family:sans-serif;padding:32px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #ccc;padding:6px;text-align:left}th{background:#eee}</style></head><body><h2>${e(title)}</h2><p>Generated ${new Date().toLocaleString()}</p><table><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</table></body></html>`)
+    const e = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    w.document.write(`<html><head><title>${e(title)}</title><style>body{font-family:sans-serif;padding:32px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #ccc;padding:6px;text-align:left}th{background:#eee}</style></head><body><h2>${e(title)}</h2><p>Generated ${new Date().toLocaleString()}</p><table><tr>${head.map((h) => `<th>${e(h)}</th>`).join('')}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</table></body></html>`)
     w.document.close(); w.focus(); w.print()
   }
   return (
     <>
       <PageHeader title="Reports" sub="Generate, review and export operational reports." action={<div className="flex gap-2"><Btn variant="ghost" onClick={csv}><FileSpreadsheet className="size-4" />Export Excel (CSV)</Btn><Btn variant="ghost" onClick={pdf}><FileText className="size-4" />Export PDF</Btn></div>} />
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="flex gap-1 rounded-lg bg-white p-1 border border-line">
+        <div className="flex flex-wrap gap-1 rounded-lg border border-line bg-white p-1">
           {KINDS.map((k) => <button key={k.id} onClick={() => setKind(k.id)} className={`rounded-md px-3 py-1.5 text-sm ${kind === k.id ? 'bg-brand text-white' : 'text-ink/70 hover:bg-paper'}`}>{k.label}</button>)}
         </div>
         <div className="w-44"><Select value={range} onChange={(e) => setRange(e.target.value as keyof typeof RANGES)}>{Object.entries(RANGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></div>

@@ -227,7 +227,7 @@ function seed(): State {
     }
   })
   const op = users[4]
-  const results: VerifyResult[] = ['VALID', 'VALID', 'VALID', 'VALID', 'VALID', 'VALID', 'VALID', 'NOT_PAID', 'VALID', 'VALID', 'VALID', 'VALID']
+  const results: VerifyResult[] = ['VALID', 'VALID', 'VALID', 'VALID', 'VALID', 'VALID', 'VALID', 'NOT_PAID', 'NOT_PAID', 'VALID', 'VALID', 'NOT_PAID']
   const verifications: VerificationRequest[] = results.map((r, i) => ({
     id: uid(), rrr: payments[i % payments.length].rrr, operator_id: i % 3 === 0 ? users[5].id : op.id,
     device_id: i % 3 === 0 ? 'DEV-2F91' : 'DEV-77A0', result: r, verification_time: ago(i * 47 + 5),
@@ -251,9 +251,13 @@ function seed(): State {
 }
 
 const loadState = (): State => {
+  if (typeof window === 'undefined') return seed()
   try {
     const raw = localStorage.getItem(KEY)
-    if (raw) return { ...seed(), ...JSON.parse(raw) } as State
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object') return { ...seed(), ...parsed } as State
+    }
   } catch {}
   return seed()
 }
@@ -268,7 +272,7 @@ let state: State = store.getState().app
 function commit(next: Partial<State>) {
   store.dispatch(appSlice.actions.patch(next))
   state = store.getState().app
-  try { localStorage.setItem(KEY, JSON.stringify(state)) } catch {}
+  if (typeof window !== 'undefined') try { localStorage.setItem(KEY, JSON.stringify(state)) } catch {}
 }
 export function useStore(): State {
   return useSelector((r: ReturnType<typeof store.getState>) => r.app)
@@ -354,12 +358,26 @@ export function createUser(d: Pick<User, 'firstname' | 'lastname' | 'username' |
   const me = currentUser()
   if (!hasPermission(me, 'users')) return { ok: false, error: 'You do not have permission to add users.' }
   if (me!.role !== 'SUPER_ADMIN' && (d.role === 'SUPER_ADMIN' || d.role === 'ADMIN')) return { ok: false, error: 'Only the Super Admin can create privileged roles.' }
+  if (!d.firstname.trim() || !d.lastname.trim() || !d.email.trim() || !d.username.trim()) return { ok: false, error: 'Name, username and email are required.' }
   if (!USERNAME_RULE.test(d.username.trim())) return { ok: false, error: 'Username must be 3 to 30 letters, numbers, dots, dashes or underscores.' }
   if (state.users.some((u) => sameName(u.username, d.username))) return { ok: false, error: 'This username is already taken.' }
   if (state.users.some((u) => sameName(u.email, d.email))) return { ok: false, error: 'A user with this email already exists.' }
-  const u: User = { ...d, username: d.username.trim(), id: uid(), password, permissions: ROLE_DEFAULTS[d.role], must_change_password: true, status: 'ACTIVE', created_at: now(), updated_at: now() }
+  const u: User = {
+    id: uid(),
+    firstname: d.firstname.trim(),
+    lastname: d.lastname.trim(),
+    username: d.username.trim(),
+    email: d.email.trim(),
+    role: d.role,
+    password,
+    permissions: ROLE_DEFAULTS[d.role],
+    must_change_password: true,
+    status: 'ACTIVE',
+    created_at: now(),
+    updated_at: now(),
+  }
   commit({ users: [...state.users, u] })
-  log(`Created user ${d.username} (${d.role})`, 'USERS')
+  log(`Created user ${u.username} (${d.role})`, 'USERS')
   return { ok: true }
 }
 /** Suspend or reactivate. Nobody can suspend their own account. */
@@ -403,7 +421,7 @@ export function setRoleAndPermissions(id: string, role: Role, permissions: Permi
 const serialChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const newSerial = () => 'RV-' + new Date().getFullYear() + '-' + Array.from({ length: 6 }, () => serialChars[Math.floor(Math.random() * serialChars.length)]).join('')
 /** Address encoded in the QR code on an issued receipt. Opens the public check page. */
-export const slipUrl = (serial: string) => `${location.origin}${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/check?s=${encodeURIComponent(serial)}`
+export const slipUrl = (serial: string) => `${typeof window !== 'undefined' ? window.location.origin : ''}${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/check?s=${encodeURIComponent(serial)}`
 export const findSlip = (serial: string) => state.slips.find((x) => x.serial.toUpperCase() === serial.trim().toUpperCase()) ?? null
 /** After a successful verification, the operator issues the payer an institution receipt. One per RRR; asking again reprints it. */
 export function issueReceipt(rrr: string): { ok: true; slip: IssuedReceipt; reissued: boolean } | { ok: false; error: string } {
@@ -452,7 +470,9 @@ export function verifyRRR(rrr: string, method: VerificationRequest['method'], re
   rrr = rrr.replace(/\D/g, '')
   if (!isValidRRRFormat(rrr)) return { error: 'An RRR must be exactly 12 digits.' }
   enqueue('verification-queue', 'Verify RRR ' + rrr)
-  const payment = remote ? remote.payment : lookupRemita(rrr)
+  const localPayment = lookupRemita(rrr)
+  const incoming = remote ? remote.payment : localPayment
+  const payment = incoming && localPayment ? { ...localPayment, ...incoming } : incoming
   const used = state.redemptions.find((r) => r.rrr === rrr) ?? null
   const reasons: string[] = []
   let result: VerifyResult = remote?.result ?? 'VALID'
@@ -463,6 +483,14 @@ export function verifyRRR(rrr: string, method: VerificationRequest['method'], re
   } else if (!remote && payment && payment.status !== 'SUCCESSFUL') {
     result = 'NOT_PAID'
     reasons.push(`Remita reports payment status ${payment.status}.`)
+  } else if (remote) {
+    if (result === 'UNCONFIRMED' && !payment) {
+      reasons.push('This RRR is not in this system\'s payment records. Check the receipt on Remita.')
+    } else if (result === 'UNCONFIRMED' && payment) {
+      reasons.push('Live Remita status check was unavailable; showing the cached payment record.')
+    } else if (result === 'NOT_PAID' && payment) {
+      reasons.push(`Remita reports payment status ${payment.status}.`)
+    }
   }
   const request: VerificationRequest = { id: uid(), rrr, operator_id: u.id, device_id: state.deviceId, result, verification_time: now(), method }
   const patch: Partial<State> = { verifications: [request, ...state.verifications] }
@@ -504,10 +532,16 @@ export function recordScan(i: ScanInput): ScanRecord | null {
   return rec
 }
 export function setScanResult(id: string, result: ScanRecord['result'], docType?: DocType, rrr?: string) {
-  commit({ scans: state.scans.map((x) => (x.id === id ? { ...x, result, rrr: rrr ?? x.rrr, doc_type: docType ?? x.doc_type } : x)) })
+  const existing = state.scans.find((x) => x.id === id)
+  const resolvedRrr = rrr ?? existing?.rrr ?? null
+  const updatedCount = resolvedRrr && existing && existing.rrr !== resolvedRrr
+    ? state.scans.filter((x) => x.rrr === resolvedRrr && x.id !== id).length + 1
+    : existing?.scan_count
+  commit({
+    scans: state.scans.map((x) => (x.id === id ? { ...x, result, rrr: resolvedRrr, doc_type: docType ?? x.doc_type, scan_count: updatedCount ?? x.scan_count } : x)),
+  })
   // link the redemption that this scan caused back to the scan record
-  const sc = state.scans.find((x) => x.id === id)
-  if (sc?.rrr) commit({ redemptions: state.redemptions.map((r) => (r.rrr === sc.rrr && !r.scan_id && (result === 'VALID' || result === 'UNCONFIRMED') ? { ...r, scan_id: id } : r)) })
+  if (resolvedRrr) commit({ redemptions: state.redemptions.map((r) => (r.rrr === resolvedRrr && !r.scan_id && (result === 'VALID' || result === 'UNCONFIRMED') ? { ...r, scan_id: id } : r)) })
 }
 
 // ---- webhooks ----
@@ -534,11 +568,12 @@ export function processWebhook(kind: 'payment' | 'refund', rrr: string, amount: 
 export function extractReceiptFields(text: string) {
   // Most reliable first: rrr=<digits> in a link, then 2802-8027-7080 as printed, then 12 plain digits.
   const m =
-    text.match(/rrr[=:\s#]*(\d{4})[-\s]?(\d{4})[-\s]?(\d{4})(?!\d)/i) ??
-    text.match(/(?<!\d)(\d{4})-(\d{4})-(\d{4})(?!\d)/) ??
+    text.match(/rrr[=:\s#]*(\d{4})[-\s–]?(\d{4})[-\s–]?(\d{4})(?!\d)/i) ??
+    text.match(/(?<!\d)(\d{4})([-– ])(\d{4})\2(\d{4})(?!\d)/) ??
     text.match(/(?<!\d)(\d{4})(\d{4})(\d{4})(?!\d)/)
+  const rrr = m ? (m.length >= 5 ? m[1] + m[3] + m[4] : m[1] + m[2] + m[3]) : undefined
   const amt = text.match(/(?:NGN|₦)\s?([\d,]+(?:\.\d{2})?)/i) ?? text.match(/amount[^\d]{0,12}([\d,]+(?:\.\d{2})?)/i)
-  return { rrr: m ? m[1] + m[2] + m[3] : undefined, amount: amt ? parseFloat(amt[1].replace(/,/g, '')) : undefined }
+  return { rrr, amount: amt ? parseFloat(amt[1].replace(/,/g, '')) : undefined }
 }
 
 export const naira = (n: number) => '₦' + n.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
@@ -565,7 +600,7 @@ export function setRemitaUrlTemplate(t: string): { ok: boolean; error?: string }
 }
 /** Understands any Remita QR content: receipt or invoice links, plain RRRs, free text. */
 export function parseScanPayload(text: string) {
-  const url = text.match(/https?:\/\/[^\s"'<>]+/i)?.[0] ?? ''
+  const url = (text.match(/https?:\/\/[^\s"'<>]+/i)?.[0] ?? '').replace(/[.,);]+$/, '')
   const f = extractReceiptFields(text)
   let urlRrr = ''
   if (url) {
@@ -578,5 +613,5 @@ export function parseScanPayload(text: string) {
     } catch {}
   }
   // Receipt vs invoice is decided from the payment status after lookup: a paid receipt's QR still links to invoice.spa.
-  return { rrr: f.rrr ?? urlRrr, amount: f.amount, url, docType: 'UNKNOWN' as DocType }
+  return { rrr: urlRrr || f.rrr || '', amount: f.amount, url, docType: 'UNKNOWN' as DocType }
 }
