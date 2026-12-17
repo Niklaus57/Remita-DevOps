@@ -1,11 +1,11 @@
 FROM node:26-alpine AS build
 WORKDIR /app
-RUN corepack enable
-COPY package.json pnpm-lock.yaml ./
+RUN npm install --global pnpm@10.34.3
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 # NEXT_PUBLIC_* values are compiled in at build time
-ARG NEXT_PUBLIC_API_URL=
+ARG NEXT_PUBLIC_API_URL=/api
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 RUN pnpm build
 

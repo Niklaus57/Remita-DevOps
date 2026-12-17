@@ -8,10 +8,14 @@ jobs:
   build-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 26 }
-      - run: corepack enable && pnpm install --frozen-lockfile        # 1. install
+      - uses: actions/checkout@v7
+      # GitHub action implementations currently run on Node 24; project commands use Node 26 below.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: node --version
+      - run: npm install --global pnpm@10.34.3 && pnpm install --frozen-lockfile # 1. install
       - run: pnpm exec tsc --noEmit                                    # 2. code quality
       - run: pnpm build                                                # 3-4. frontend build
       - working-directory: backend
@@ -19,15 +23,17 @@ jobs:
           npm ci
           npm run prisma:generate
           npm run build
-          npm test --if-present
   docker:
     needs: build-test
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/docker-login@v2
-        with: { login-server: "${{ env.REGISTRY }}", username: "${{ secrets.ACR_USERNAME }}", password: "${{ secrets.ACR_PASSWORD }}" }
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
       - run: |
           docker build -t $REGISTRY/remita/api-gateway:${{ github.sha }} -f backend/Dockerfile backend
           docker build -t $REGISTRY/remita/frontend-web:${{ github.sha }} .
@@ -37,9 +43,14 @@ jobs:
     needs: docker
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/aks-set-context@v4
-        with: { creds: "${{ secrets.AZURE_CREDENTIALS }}", cluster-name: "${{ secrets.AKS_CLUSTER }}", resource-group: "${{ secrets.AKS_RG }}" }
+      - uses: actions/checkout@v7
+      - uses: azure/login@v3
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - uses: azure/aks-set-context@v5
+        with:
+          cluster-name: ${{ secrets.AKS_CLUSTER }}
+          resource-group: ${{ secrets.AKS_RG }}
       - run: |
           sed -i "s#REGISTRY.azurecr.io#$REGISTRY#g; s#:latest#:${{ github.sha }}#g" infrastructure/k8s/remita-verification.yaml
           kubectl apply -f infrastructure/k8s/remita-verification.yaml

@@ -9,18 +9,19 @@ services:
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 10 }
   api:
     build: .
     environment:
       DATABASE_URL: postgresql://remita:remita@postgres:5432/remita_verification
       REDIS_URL: redis://redis:6379
-      JWT_SECRET: change-me-in-production
+      JWT_SECRET: local-development-only-change-me-32chars
       JWT_EXPIRES_IN: 8h
-      WEB_ORIGIN: http://localhost:5173,http://localhost:8443
+      WEB_ORIGIN: http://localhost:8080,http://localhost:8443
       PORT: "3001"
     depends_on:
       postgres: { condition: service_healthy }
-      redis: { condition: service_started }
+      redis: { condition: service_healthy }
     ports: ["3001:3001"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]

@@ -297,10 +297,6 @@ function log(action: string, module: string, user = currentUser()) {
 function enqueue(queue: QueueJob['queue'], label: string, state_: QueueJob['state'] = 'COMPLETED') {
   commit({ jobs: [{ id: uid(), queue, label, state: state_, created_at: now() }, ...state.jobs].slice(0, 100) })
 }
-function notify(text: string) {
-  commit({ notifications: [{ id: uid(), text, created_at: now(), read: false }, ...state.notifications].slice(0, 50) })
-  enqueue('notification-queue', text)
-}
 export function markNotificationsRead() {
   commit({ notifications: state.notifications.map((n) => ({ ...n, read: true })) })
 }

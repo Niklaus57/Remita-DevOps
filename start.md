@@ -9,6 +9,8 @@ The software has two parts. Run both, then link them.
 
 The front end also works alone with demo data. The back end is needed to save scans, verifications and issued receipts in the database.
 
+For a one-command local run of the entire stack, including the static frontend, API, PostgreSQL and Redis, use `docker compose -f docker-compose.fullstack.yml up --build` from the project root. Open http://localhost:8080. Add `--profile monitoring` to include Prometheus and Grafana. The steps below run the frontend in Next.js development mode while Docker runs the local database services and API.
+
 ## 1. Install these first
 
 | Tool | Version | Used for |
